@@ -18,7 +18,7 @@ set +e
 set -e
 test "$a" = 64 && test "$b" = 69 && test "$c" = 64 || exit 1
 grep -Fxq 'CONFIGURATION_REJECTED: invalidEndpoint' "$tmp/invalid"
-grep -Fxq 'NOT_ADMITTED: runtime command unavailable in P01-A' "$tmp/mount"
+grep -Fxq 'NOT_ADMITTED: runtime command unavailable in P01-B1' "$tmp/mount"
 grep -Fxq 'INVALID_COMMAND' "$tmp/unknown"
 if grep -Fq 'secret-canary' "$tmp/invalid" "$tmp/unknown"; then exit 1; fi
 printf 'P01A_CLI_PASS: 6 cases; configuration only, runtime NOT_RUN\n'
