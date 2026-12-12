@@ -5,9 +5,12 @@ import PackageDescription
 // Independent, Linux-only experimental consumer. Never a root SDK dependency.
 let package = Package(
     name: "MCPFilesystemRuntime",
-    products: [.library(name: "MCPFilesystemRuntime", targets: ["MCPFilesystemRuntime"])],
+    products: [.library(name: "MCPFilesystemRuntime", targets: ["MCPFilesystemRuntime"]),
+               .executable(name: "swift-mcpfs-native", targets: ["SwiftMCPFSNative"]),
+               .executable(name: "mcpfs-runtime-http-fixture", targets: ["MCPFSRuntimeHTTPFixture"])],
     dependencies: [
         .package(name: "MCPFilesystemHost", path: "../MCPFilesystemHost"),
+        .package(name: "MCPFilesystemMountBroker", path: "../MCPFilesystemMountBroker"),
         .package(name: "MCPFilesystem", path: "../MCPFilesystem"),
         .package(name: "MCPFilesystemSDK", path: "../MCPFilesystemSDK"),
         .package(name: "MCPFilesystemLinux", path: "../MCPFilesystemLinux"),
@@ -25,6 +28,15 @@ let package = Package(
             .product(name: "MCPHTTPClient", package: "Swift-MCP-SDK"),
             .product(name: "AsyncHTTPClient", package: "async-http-client"),
         ]),
+        .executableTarget(name: "SwiftMCPFSNative", dependencies: ["MCPFilesystemRuntime",
+            .product(name: "MCPFilesystemHost", package: "MCPFilesystemHost"),
+            .product(name: "MCPFilesystemMountBroker", package: "MCPFilesystemMountBroker")]),
+        // Qualification-only local server, not a shipping executable.
+        .executableTarget(name: "MCPFSRuntimeHTTPFixture", dependencies: [
+            .product(name: "MCPServer", package: "Swift-MCP-SDK"),
+            .product(name: "MCPProtocol", package: "Swift-MCP-SDK"),
+            .product(name: "MCPHTTP", package: "Swift-MCP-SDK"),
+            .product(name: "JSON", package: "swift-json")]),
         .testTarget(name: "MCPFilesystemRuntimeTests", dependencies: [
             "MCPFilesystemRuntime",
             .product(name: "MCPFilesystemHost", package: "MCPFilesystemHost"),
