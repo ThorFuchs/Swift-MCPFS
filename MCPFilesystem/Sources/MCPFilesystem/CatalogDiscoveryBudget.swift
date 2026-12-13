@@ -35,14 +35,30 @@ public struct CatalogDiscoveryBudget: Sendable {
 
     /// Count all observed entries, including entries intentionally not projected.
     public mutating func admit(_ kind: CatalogItem.Kind, key: String, metadataBytes: Int = 0) throws {
+        try admit(namespace: kind.rawValue, key: key, metadataBytes: metadataBytes)
+    }
+
+    /// Templates are metadata, not concrete resource URIs. Count every listed
+    /// template against the same global ledger without conflating identities.
+    public mutating func admitTemplate(_ key: String, metadataBytes: Int = 0) throws {
+        try admit(namespace: "resource-template", key: key, metadataBytes: metadataBytes)
+    }
+
+    /// Dynamic directory traversal shares the mount-wide accounting even for
+    /// directories which never become projected files.
+    mutating func admitDynamicDirectory(_ key: String) throws {
+        try admit(namespace: "dynamic-skill-directory", key: key, metadataBytes: 0)
+    }
+
+    private mutating func admit(namespace: String, key: String, metadataBytes: Int) throws {
         try Task.checkCancellation()
         let identity = Data(key.utf8)
         guard !identity.isEmpty, metadataBytes >= 0 else { throw FilesystemError.invalidCatalog }
-        guard identities[kind.rawValue]?.contains(identity) != true else { throw FilesystemError.duplicateIdentity }
+        guard identities[namespace]?.contains(identity) != true else { throw FilesystemError.duplicateIdentity }
         guard entries < maximumEntries, identity.count <= maximumBytes - bytes,
               metadataBytes <= maximumBytes - bytes - identity.count else { throw FilesystemError.limitExceeded }
         entries += 1; bytes += identity.count + metadataBytes
-        identities[kind.rawValue, default: []].insert(identity)
+        identities[namespace, default: []].insert(identity)
     }
 
     /// Additional logical metadata, e.g. one serialized skill manifest before retaining it.

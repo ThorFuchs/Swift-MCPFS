@@ -26,5 +26,24 @@ docker run --rm --pull=never --network bridge --cpus=2 --memory=8g --memory-swap
   --mount "type=bind,source=$SRC,target=$SRC,readonly" \
   --mount "type=bind,source=$RUN_PARENT,target=$RUN_PARENT" \
   --workdir "$PACK" --entrypoint /bin/bash "$IMAGE" \
-  -c 'exec python3 -B build.py build --checkout "$1" --run-parent "$2" --host-window-confirmed --physical-storage-confirmed --graph-window-confirmed' \
-  _ "$SRC" "$RUN_PARENT"
+  -c '
+    set -euo pipefail
+    COMPAT=$(mktemp -d /tmp/mcpfs-p03-cc-XXXXXX)
+    if ! command -v cc >/dev/null 2>&1; then
+      CLANG=$(command -v clang || true)
+      if [[ -z "$CLANG" ]]; then CLANG="$(dirname "$(readlink -f "$(command -v swift)")")/clang"; fi
+      test -x "$CLANG"
+      CLANG=$(readlink -f "$CLANG")
+      ln -s "$CLANG" "$COMPAT/cc"
+      export PATH="$COMPAT:$PATH"
+    fi
+    CC=$(readlink -f "$(command -v cc)")
+    test "$(sha256sum "$CC" | cut -d" " -f1)" = "4e728469f9e60e201cb9e29860837a90857aea0edffa897246ca61ce378c714a"
+    swift --version
+    cc --version
+    sha256sum "$CC"
+    printf "int main(void) { return 0; }\n" | cc -x c -std=c11 -O2 -Wall -Wextra -Werror -o "$COMPAT/probe" -
+    "$COMPAT/probe"
+    echo "CC_BRIDGE_PASS; IMAGE_UNCHANGED"
+    exec python3 -B build.py build --checkout "$1" --run-parent "$2" --host-window-confirmed --physical-storage-confirmed --graph-window-confirmed
+  ' _ "$SRC" "$RUN_PARENT"

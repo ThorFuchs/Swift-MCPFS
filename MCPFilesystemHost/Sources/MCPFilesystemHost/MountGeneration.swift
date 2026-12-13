@@ -11,12 +11,14 @@ public struct OwnedServer<Projection: Sendable>: Sendable {
     fileprivate let identity = UUID()
     fileprivate let discover: @Sendable () async throws -> Projection
     fileprivate let monitor: (@Sendable () async throws -> Void)?
+    fileprivate let additionalMonitors: [@Sendable () async throws -> Void]
     fileprivate let close: @Sendable () async throws -> Void
 
     public init(discover: @escaping @Sendable () async throws -> Projection,
                 monitor: (@Sendable () async throws -> Void)? = nil,
+                additionalMonitors: [@Sendable () async throws -> Void] = [],
                 close: @escaping @Sendable () async throws -> Void) {
-        self.discover = discover; self.monitor = monitor; self.close = close
+        self.discover = discover; self.monitor = monitor; self.additionalMonitors = additionalMonitors; self.close = close
     }
 }
 
@@ -161,13 +163,18 @@ public actor MountGeneration {
                 } catch { return Task.isCancelled ? .cancelled : .serveFailed }
             }
             for (index, session) in sessions.enumerated() {
-                guard let monitor = session.monitor else { continue }
-                group.addTask {
-                    do {
-                        try Task.checkCancellation()
-                        try await monitor()
-                        return Task.isCancelled ? .cancelled : .sessionEnded(index)
-                    } catch { return Task.isCancelled ? .cancelled : .monitorFailed(index) }
+                // Independent supervised tasks: a failed notification stream
+                // can trigger retirement without first waiting for the transport
+                // monitor (or vice versa). All join before mount finalization.
+                let monitors = [session.monitor].compactMap { $0 } + session.additionalMonitors
+                for monitor in monitors {
+                    group.addTask {
+                        do {
+                            try Task.checkCancellation()
+                            try await monitor()
+                            return Task.isCancelled ? .cancelled : .sessionEnded(index)
+                        } catch { return Task.isCancelled ? .cancelled : .monitorFailed(index) }
+                    }
                 }
             }
             // Wake the supervisor on parent cancellation even if serve is

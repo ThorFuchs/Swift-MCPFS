@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: Apache-2.0
-"""Exact-source P02-B operator build; no install, CI dispatch or physical mount.
+"""Exact-source P03 operator build; no install, CI dispatch or physical mount.
 
 candidate.json is an external delivery manifest, deliberately not committed with
 this runner: a candidate cannot contain its own Git commit/tree identity.
@@ -39,7 +39,9 @@ LINKS = {
         'ea227b1e376976dba25063029a19d2669f967cf1',
 }
 RUNTIME_NAMES = ['actualSDKHTTPAndDescriptorPath', 'helperRequiredBeforeCredentialOrHandoff',
-                 'exchangeFailureLatchesAndNeverReplays', 'ordinaryRequestCancellationDoesNotRetireTransport']
+                 'exchangeFailureLatchesAndNeverReplays', 'ordinaryRequestCancellationDoesNotRetireTransport',
+                 'p03MultipartTemplateHTTPAndDescriptorPath', 'p03CatalogSubscriptionHTTP']
+HTTP_MATRIX_NAMES = ('actualSDKHTTPAndDescriptorPath', 'p03MultipartTemplateHTTPAndDescriptorPath')
 SUPPORT = P('Tools/Qualification/RemoteLinux/qualification_support.py')
 SUPPORT_BLOB = '21ae112630b5e62d041b0c65a3f556742c32d3fb'
 ROOT_LOCK_BLOB = '6493e53772128b4e70ef0c68c55184cd497bde45'
@@ -95,9 +97,11 @@ def load_candidate(path):
         req(isinstance(row, dict) and set(row) == {'functions', 'cases'} and
             type(row['functions']) is int and type(row['cases']) is int and
             1 <= row['functions'] <= row['cases'] <= 100_000, 'candidate test count: ' + name)
-    req(tests['host'] == {'functions': 59, 'cases': 133} and
+    req(tests['host'] == {'functions': 60, 'cases': 135} and
         tests['broker'] == {'functions': 10, 'cases': 25} and
-        tests['runtime'] == {'functions': 4, 'cases': 5}, 'fixed suite counts changed')
+        tests['runtime'] == {'functions': 6, 'cases': 8} and
+        tests['filesystem'] == {'functions': 51, 'cases': 87} and
+        tests['linux'] == {'functions': 32, 'cases': 32}, 'fixed suite counts changed')
     return candidate
 
 
@@ -209,6 +213,8 @@ def host(run_parent, physical=False):
     return {'swift': version, 'python': sys.version, 'kernel': os.uname().release,
             'arch': os.uname().machine, 'uid': os.geteuid(), 'gid': os.getegid(),
             'cc': capture(['cc', '--version']).decode(),
+            'ccPath': str(P(shutil.which('cc')).resolve(strict=True)),
+            'ccSHA256': sha(P(shutil.which('cc')).resolve(strict=True)),
             'git': capture(['git', '--version']).decode().strip(),
             'freeBytes': shutil.disk_usage(run_parent).free,
             'osRelease': P('/etc/os-release').read_text()}
@@ -327,7 +333,7 @@ def test_receipt(output, expected, names=()):
     req(summaries == [str(expected['functions'])], 'unexpected Swift Testing summary')
     req(not re.search(r'✘|failed after|\bskipped\b|(?:^|\n)(?:fatal )?error:', output, re.I),
         'failed/skipped/fatal test receipt')
-    passed = re.findall(r'\bTest ([^\n]*?\([^\n()]*\))(?: with (\d+) test cases?)? passed', output)
+    passed = re.findall(r'\bTest ([A-Za-z_][A-Za-z0-9_]*\([^\n()]*\))(?: with (\d+) test cases?)? passed', output)
     req(len(passed) == expected['functions'] and len({name for name, _ in passed}) == len(passed),
         'missing or duplicate function receipt')
     req(sum(int(count) if count else 1 for _, count in passed) == expected['cases'],
@@ -336,10 +342,12 @@ def test_receipt(output, expected, names=()):
         req(sum(1 for signature, _ in passed if signature.startswith(name + '(')) == 1,
             'missing named function receipt: ' + name)
     if names:
-        req(re.search(r'Test actualSDKHTTPAndDescriptorPath\([^\n]*\) with 2 test cases passed', output),
-            'missing two-case integration summary')
-        req(all(re.search(r'\bmode\s*(?:→|=|:)\s*\.?' + mode + r'\b', output, re.I)
-                for mode in ('json', 'sse')), 'missing named JSON/SSE case receipts')
+        for name in HTTP_MATRIX_NAMES:
+            req(any(signature.startswith(name + '(') and count == '2' for signature, count in passed),
+                'missing two-case integration summary: ' + name)
+            for mode in ('json', 'sse'):
+                pattern = r'\bmode\s*(?:→|=|:)\s*\.?' + mode + r'\b[^\n]*?\bto\s+' + re.escape(name) + r'\('
+                req(re.search(pattern, output, re.I), 'missing named integration case: ' + name + '/' + mode)
     return {'functions': len(passed), 'cases': expected['cases'],
             'namedFunctions': {name: int(count) if count else 1 for name, count in passed}}
 
@@ -451,7 +459,7 @@ def build(args, run, candidate):
         'pinCount': 27, 'artifacts': artifacts, 'host': load(run / 'evidence' / 'host.json'),
         'tests': suites, 'physical': 'NOT_RUN',
     })
-    print('P02B_Q1_PASS_SCOPED; PHYSICAL_NOT_RUN', flush=True)
+    print('P03_Q1_PASS_SCOPED; PHYSICAL_NOT_RUN', flush=True)
 
 
 def verify_manifest(evidence):
@@ -469,7 +477,7 @@ def verify_manifest(evidence):
     req(paths == actual, 'evidence inventory mismatch')
 
 
-def pack(run, phase, status, candidate, archive_prefix='MCPFS-P02B'):
+def pack(run, phase, status, candidate, archive_prefix='MCPFS-P03'):
     evidence = run / 'evidence'
     write(evidence / 'disposition.json', {'phase': phase, 'status': status,
           'head': candidate['head'], 'tree': candidate['tree']})
@@ -503,12 +511,19 @@ def selftest():
                     sample.replace('Test alpha() passed\n', ''), sample + '\nskipped',
                     sample + '\nTest alpha() passed', sample + '\nfatal error: failure', '']:
         rejects(lambda value=invalid: test_receipt(value, {'functions': 2, 'cases': 3}))
-    runtime = '\n'.join('Test ' + name + ('(mode:) with 2 test cases passed' if name == RUNTIME_NAMES[0]
+    # A previous real parallel log interleaved two completion prefixes. Keep
+    # the final complete signature, not the spurious preceding text.
+    interleaved = sample.replace('Test alpha() passed', 'Test partial note Test alpha() passed')
+    req(test_receipt(interleaved, {'functions': 2, 'cases': 3})['namedFunctions'] ==
+        {'alpha()': 1, 'beta(mode:)': 2}, 'parallel log signature')
+    runtime = '\n'.join('Test ' + name + ('(mode:) with 2 test cases passed' if name in HTTP_MATRIX_NAMES
                                          else '() passed') for name in RUNTIME_NAMES)
-    runtime += '\nmode → json\nmode → sse\nTest run with 4 tests in 1 suite passed'
-    test_receipt(runtime, {'functions': 4, 'cases': 5}, RUNTIME_NAMES)
-    rejects(lambda: test_receipt(runtime.replace('mode → sse', 'mode → wrong'),
-                                 {'functions': 4, 'cases': 5}, RUNTIME_NAMES))
+    runtime += ''.join('\nTest case passing 1 argument mode → .' + mode + ' to ' + name + '(mode:) started.'
+                       for name in HTTP_MATRIX_NAMES for mode in ('json', 'sse'))
+    runtime += '\nTest run with 6 tests in 1 suite passed'
+    test_receipt(runtime, {'functions': 6, 'cases': 8}, RUNTIME_NAMES)
+    rejects(lambda: test_receipt(runtime.replace('mode → .sse to p03MultipartTemplateHTTPAndDescriptorPath',
+        'mode → .wrong to p03MultipartTemplateHTTPAndDescriptorPath'), {'functions': 6, 'cases': 8}, RUNTIME_NAMES))
     with tempfile.TemporaryDirectory(prefix='mcpfs-build-selftest-') as name:
         root = P(name)
         source = root / 'source'
@@ -535,9 +550,9 @@ def selftest():
         rejects(lambda: verify_manifest(evidence))
         candidate = {'schemaVersion': 1, 'head': '1' * 40, 'tree': '2' * 40, 'parent': '3' * 40,
             'rootLockBlob': ROOT_LOCK_BLOB, 'sourceCount': 999, 'tests': {
-                'host': {'functions': 59, 'cases': 133}, 'broker': {'functions': 10, 'cases': 25},
-                'linux': {'functions': 1, 'cases': 1}, 'filesystem': {'functions': 1, 'cases': 1},
-                'runtime': {'functions': 4, 'cases': 5}}}
+                'host': {'functions': 60, 'cases': 135}, 'broker': {'functions': 10, 'cases': 25},
+                'linux': {'functions': 32, 'cases': 32}, 'filesystem': {'functions': 51, 'cases': 87},
+                'runtime': {'functions': 6, 'cases': 8}}}
         manifest = root / 'candidate.json'
         write(manifest, candidate)
         load_candidate(manifest)
@@ -547,7 +562,7 @@ def selftest():
         del candidate['tests']['runtime']
         write(manifest, candidate)
         rejects(lambda: load_candidate(manifest))
-    print('P02B_BUILD_SELFTEST_PASS (synthetic only)')
+    print('P03_BUILD_SELFTEST_PASS (synthetic only)')
 
 
 def main():
@@ -570,11 +585,11 @@ def main():
     if args.mode == 'preflight':
         expected_source(args.checkout, candidate)
         print(json.dumps(host(parent), indent=2))
-        print('P02B_Q1_PREFLIGHT_ONLY; NO_BUILD; PHYSICAL_NOT_RUN')
+        print('P03_Q1_PREFLIGHT_ONLY; NO_BUILD; PHYSICAL_NOT_RUN')
         return 0
     req(args.host_window_confirmed and args.physical_storage_confirmed and args.graph_window_confirmed,
         'explicit host, storage and graph window confirmation required')
-    run = P(tempfile.mkdtemp(prefix='P02B-Q1-', dir=parent))
+    run = P(tempfile.mkdtemp(prefix='P03-Q1-', dir=parent))
     (run / 'evidence').mkdir(mode=0o700)
     print('RUN=' + str(run), flush=True)
     status = 'HOLD'

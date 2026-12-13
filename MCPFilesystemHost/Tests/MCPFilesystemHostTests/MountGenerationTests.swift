@@ -213,3 +213,27 @@ func failsClosedAtEachStage(stage: String) async throws {
     #expect(entries.filter { $0 != "monitor-joined" } == ["retired", "closed", "finalized"])
     #expect(entries.last == "finalized")
 }
+
+@Test(arguments: [false, true]) func additionalMonitorAndTransportJoinBeforeFinalize(transportFails: Bool) async throws {
+    let primaryStarted = Gate(), subscriptionStarted = Gate(), serveStarted = Gate(), closed = Gate()
+    let journal = Journal()
+    let receipt = await MountGeneration().run(plan: try singleServer(), acquire: { _ in
+        OwnedServer(discover: { 1 }, monitor: {
+            await primaryStarted.open(); await subscriptionStarted.wait(); await serveStarted.wait()
+            if transportFails { throw Fault.secretCanary }
+            await closed.wait(); await journal.add("primary-joined")
+        }, additionalMonitors: [{
+            await subscriptionStarted.open(); await primaryStarted.wait(); await serveStarted.wait()
+            if !transportFails { throw Fault.secretCanary }
+            await closed.wait(); await journal.add("subscription-joined")
+        }], close: { await journal.add("closed"); await closed.open() })
+    }, prepare: { _, _ in
+        OwnedMount(serve: { await serveStarted.open(); await closed.wait(); await journal.add("serve-joined") },
+                   retire: { await journal.add("retired") }, finalize: { await journal.add("finalized") })
+    })
+    #expect(receipt.stop == .monitorFailed(0) && receipt.closed == 1 && receipt.retired && receipt.finalized)
+    let entries = await journal.entries
+    #expect(entries.prefix(2) == ["retired", "closed"])
+    #expect(entries.contains(transportFails ? "subscription-joined" : "primary-joined"))
+    #expect(entries.contains("serve-joined")); #expect(entries.last == "finalized")
+}

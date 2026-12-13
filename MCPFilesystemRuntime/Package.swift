@@ -40,6 +40,9 @@ let package = Package(
             .product(name: "JSON", package: "swift-json")]),
         .testTarget(name: "MCPFilesystemRuntimeTests", dependencies: [
             "MCPFilesystemRuntime",
+            .product(name: "MCPFilesystemSDK", package: "MCPFilesystemSDK"),
+            .product(name: "MCPHTTPClient", package: "Swift-MCP-SDK"),
+            .product(name: "AsyncHTTPClient", package: "async-http-client"),
             .product(name: "MCPFilesystemHost", package: "MCPFilesystemHost"),
             .product(name: "MCPFilesystem", package: "MCPFilesystem"),
             .product(name: "MCPFilesystemLinux", package: "MCPFilesystemLinux"),

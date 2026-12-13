@@ -6,16 +6,34 @@ import MCPProtocol
 import MCPSkillsClient
 import MCPFilesystem
 
+/// Explicit per-server options for the experimental P03 consumer. Defaults
+/// retain the accepted P02-B projection and perform no extra exchanges.
+public struct SDKResourceOptions: Sendable {
+    public let representation: ResourceRepresentation
+    public let concreteResources: [ConcreteResourceGrant]
+    public let watchURIs: [String]
+    public let watchCatalogChanges: Bool
+    public var watchesResources: Bool { watchCatalogChanges || !watchURIs.isEmpty }
+    public var isDefault: Bool { representation == .exactSingle && concreteResources.isEmpty && !watchesResources }
+    public init(representation: ResourceRepresentation = .exactSingle,
+                concreteResources: [ConcreteResourceGrant] = [], watchURIs: [String] = [],
+                watchCatalogChanges: Bool = false) {
+        self.representation = representation; self.concreteResources = concreteResources
+        self.watchURIs = watchURIs; self.watchCatalogChanges = watchCatalogChanges
+    }
+}
+
 /// Host chooses what to expose from an already-authorized, dedicated Client.
 /// All exposure is opt-in. Tool visibility never implies permission to invoke.
 public struct SDKProjectionPolicy: Sendable {
     public let resources: Bool, tools: Bool, skills: Bool
     public let allowedTools: Set<Data>
     public let maximumPages: Int
+    public let resourceOptions: SDKResourceOptions
     public init(resources: Bool = false, tools: Bool = false, skills: Bool = false,
-                allowedTools: Set<Data> = [], maximumPages: Int = 128) {
+                allowedTools: Set<Data> = [], maximumPages: Int = 128, resourceOptions: SDKResourceOptions = .init()) {
         self.resources = resources; self.tools = tools; self.skills = skills
-        self.allowedTools = allowedTools; self.maximumPages = maximumPages
+        self.allowedTools = allowedTools; self.maximumPages = maximumPages; self.resourceOptions = resourceOptions
     }
 }
 
@@ -37,6 +55,9 @@ public struct SDKFilesystemBackend: FilesystemBackend {
     private let skillFiles: [Data: SkillEntry]
     private let allowedTools: Set<Data>
     private let limits: FilesystemLimits
+    private let representation: ResourceRepresentation
+    private let watchPlan: ResourceWatchPlan?
+    private let watch: ResourceWatch?
 
     /// Discovery publishes a Mount only after all selected listings finish successfully.
     /// No resource reads, tool calls, or skill file fetches occur during discovery.
@@ -54,8 +75,21 @@ public struct SDKFilesystemBackend: FilesystemBackend {
         var budget = try CatalogDiscoveryBudget(maximumPages: policy.maximumPages,
             maximumEntries: limits.catalogEntries, maximumBytes: limits.catalogBytes)
         try budget.charge(nameBytes.count)
+        let options = policy.resourceOptions
+        guard policy.resources || options.isDefault else { throw FilesystemError.denied }
+        guard options.concreteResources.count <= min(256, limits.catalogEntries),
+              options.watchURIs.count <= 256 else { throw FilesystemError.limitExceeded }
+        var grantKeys = Set<Data>()
+        for grant in options.concreteResources {
+            guard grantKeys.insert(Data(grant.uri.utf8)).inserted else { throw FilesystemError.duplicateIdentity }
+            try budget.charge(grant.template.utf8.count)
+            try budget.charge(grant.uri.utf8.count)
+            for (name, value) in grant.arguments { try budget.charge(name.utf8.count); try budget.charge(value.utf8.count) }
+        }
+        for uri in options.watchURIs { try budget.charge(uri.utf8.count) }
         // The SDK validates wire responses and its configured JSON limits.
         let server = try await client.discover()
+        guard options.isDefault || server.capabilities["resources"] != nil else { throw FilesystemError.denied }
         var items: [CatalogItem] = []
         var resources: Set<Data> = [], tools: Set<Data> = []
         var skillFiles: [Data: SkillEntry] = [:]
@@ -71,7 +105,7 @@ public struct SDKFilesystemBackend: FilesystemBackend {
                     try budget.admit(.resource, key: resource.uri)
                     // Skill bytes must use the dedicated manifest-verified path.
                     // Exclude the reserved URI scheme (ASCII case insensitive).
-                    if resource.uri.utf8.prefix(6).map({ (65...90).contains($0) ? $0 + 32 : $0 }) == Array("skill:".utf8) { continue }
+                    if ResourceFidelity.isSkillURI(resource.uri) { continue }
                     resources.insert(Data(resource.uri.utf8))
                     try budget.charge(resource.name.utf8.count)
                     try budget.charge(resource.description?.utf8.count ?? 0)
@@ -80,6 +114,47 @@ public struct SDKFilesystemBackend: FilesystemBackend {
                 cursor = try budget.continuation(page.nextCursor)
             } while cursor != nil
         }
+
+        // Only explicitly bound concrete URIs become files. Advertised
+        // templates remain metadata, never open-ended remote read authority.
+        if !options.concreteResources.isEmpty {
+            guard server.capabilities["resources"] != nil else { throw FilesystemError.denied }
+            let requested = Set(options.concreteResources.map { Data($0.template.utf8) })
+            var templates: [Data: ResourceTemplate] = [:]
+            budget.beginListing()
+            var cursor: String?
+            repeat {
+                try budget.beginPage()
+                let page = try await client.listResourceTemplates(cursor: cursor)
+                for template in page.items {
+                    let bytes = try WireCodec.write(template.raw, limits: codecLimits).result
+                    try budget.admitTemplate(template.uriTemplate, metadataBytes: bytes.count)
+                    let key = Data(template.uriTemplate.utf8)
+                    if requested.contains(key) { templates[key] = template }
+                }
+                cursor = try budget.continuation(page.nextCursor)
+            } while cursor != nil
+            guard Set(templates.keys) == requested else { throw ResourceFidelityError.unadmittedURI }
+            for grant in options.concreteResources {
+                guard let template = templates[Data(grant.template.utf8)],
+                      !resources.contains(Data(grant.uri.utf8)) else { throw FilesystemError.duplicateIdentity }
+                try budget.admit(.resource, key: grant.uri)
+                try budget.charge(template.name.utf8.count)
+                try budget.charge(template.description?.utf8.count ?? 0)
+                resources.insert(Data(grant.uri.utf8))
+                items.append(.init(kind: .resource, key: grant.uri, displayName: template.name, summary: template.description))
+            }
+        }
+        let watchPlan: ResourceWatchPlan?
+        if options.watchesResources {
+            guard let capabilities = server.capabilities["resources"]?.objectValue,
+                  options.watchURIs.isEmpty || capabilities["subscribe"]?.booleanValue == true,
+                  !options.watchCatalogChanges || capabilities["listChanged"]?.booleanValue == true else {
+                throw FilesystemError.denied
+            }
+            watchPlan = try ResourceWatchPlan(uris: options.watchURIs,
+                catalogChanges: options.watchCatalogChanges, allowed: resources)
+        } else { watchPlan = nil }
 
         if policy.tools && server.capabilities["tools"] != nil {
             budget.beginListing()
@@ -138,7 +213,8 @@ public struct SDKFilesystemBackend: FilesystemBackend {
         }
         try Task.checkCancellation()
         let backend = Self(client: client, resourceKeys: resources, skillFiles: skillFiles,
-                           allowedTools: tools, limits: limits)
+                           allowedTools: tools, limits: limits, representation: options.representation,
+                           watchPlan: watchPlan, watch: watchPlan.map { ResourceWatch(plan: $0, representation: options.representation) })
         return Mount(name: name, backend: backend, items: items, allowedTools: tools)
     }
 
@@ -147,16 +223,81 @@ public struct SDKFilesystemBackend: FilesystemBackend {
         try Task.checkCancellation()
         let contents = try await client.readResource(uri)
         try Task.checkCancellation()
-        // One file represents one exact URI; never concatenate or silently select foreign content.
-        guard contents.count == 1, let content = contents.first,
-              content.uri.utf8.elementsEqual(uri.utf8) else { throw SDKProjectionError.ambiguousResourceContents }
-        switch content {
-        case .text(_, _, let text):
-            guard text.utf8.count <= limits.fileBytes else { throw FilesystemError.limitExceeded }
-            return Data(text.utf8)
-        case .blob(_, _, let bytes):
-            guard bytes.count <= limits.fileBytes else { throw FilesystemError.limitExceeded }
-            return bytes
+        if representation == .exactSingle && contents.count != 1 { throw SDKProjectionError.ambiguousResourceContents }
+        guard contents.count <= 256 else { throw FilesystemError.limitExceeded }
+        let parts = contents.map { content -> ResourceContentPart in
+            switch content {
+            case .text(let uri, let mime, let text): return .init(uri: uri, mimeType: mime, payload: .text(text))
+            case .blob(let uri, let mime, let data): return .init(uri: uri, mimeType: mime, payload: .blob(data))
+            }
+        }
+        do {
+            try ResourceFidelity.admit(requested: uri, allowed: resourceKeys, parts: parts,
+                representation: representation, maximumBytes: limits.fileBytes)
+        } catch ResourceFidelityError.ambiguousContents { throw SDKProjectionError.ambiguousResourceContents }
+        if representation == .exactSingle { return parts[0].payload.bytes }
+        // Explicit projection of the SDK's ordered decoded contents. This is
+        // not the raw ReadResourceResult: ttlMs/cacheScope/unknown fields are
+        // unavailable on the current SDK seam (#64/#70). No invented hints.
+        let entries = try parts.map { part -> JSON in
+            try Task.checkCancellation()
+            var fields: [JSONMember] = [.init("uri", value: .string(part.uri))]
+            if let mime = part.mimeType { fields.append(.init("mimeType", value: .string(mime))) }
+            switch part.payload {
+            case .text(let text): fields.append(.init("text", value: .string(text)))
+            case .blob(let bytes): fields.append(.init("blob", value: .string(bytes.base64EncodedString())))
+            }
+            return .object(try JSONObject(members: fields))
+        }
+        let document = JSON.object(try JSONObject(members: [
+            .init("format", value: .string("mcpfs.resource-contents.v1")),
+            .init("requestedURI", value: .string(uri)), .init("contents", value: .array(entries))]))
+        let encoded = try WireCodec.write(document, limits: client.configuration.limits).result
+        guard encoded.count <= limits.fileBytes else { throw FilesystemError.limitExceeded }
+        try Task.checkCancellation()
+        return encoded
+    }
+
+    /// One supervised subscription on the same dedicated Client. The caller
+    /// owns cancellation, invalidation and retirement on *any* termination.
+    /// No positive TTL is used while the validated read envelope is unavailable.
+    public func monitorResourceChanges(onAcknowledged: @escaping @Sendable () async throws -> Void = {},
+                                       onChange: @escaping @Sendable (ResourceChange) async throws -> Void) async throws {
+        guard let watchPlan, let watch else { throw FilesystemError.denied }
+        try await watch.claim()
+        do {
+            try await client.listen(.init(resourcesListChanged: watchPlan.catalogChanges,
+                                          resourceSubscriptions: watchPlan.uris)) { event in
+                switch event {
+                case .acknowledged(let raw):
+                    guard let filter = raw.objectValue else { throw ResourceFidelityError.watchMismatch }
+                    var uris: [String] = []
+                    if let values = filter["resourceSubscriptions"] {
+                        guard let list = values.arrayValue, list.count <= 256 else { throw ResourceFidelityError.watchMismatch }
+                        for value in list {
+                            guard let uri = value.stringValue else { throw ResourceFidelityError.watchMismatch }
+                            uris.append(uri)
+                        }
+                    }
+                    try await watch.acknowledge(uris: uris, catalogChanges: filter["resourcesListChanged"]?.booleanValue == true)
+                    try await onAcknowledged()
+                case .resourceUpdated(let uri):
+                    let change = try await watch.updated(uri)
+                    try await onChange(change)
+                case .resourcesChanged:
+                    let change = try await watch.catalogChanged()
+                    try await onChange(change)
+                    // Frozen catalog: terminate this generation rather than
+                    // refresh in place or pretend a remote atomic snapshot.
+                    throw ResourceFidelityError.watchEnded
+                default: throw ResourceFidelityError.unexpectedEvent
+                }
+            }
+            await watch.end()
+            throw ResourceFidelityError.watchEnded
+        } catch {
+            await watch.end()
+            throw error
         }
     }
 

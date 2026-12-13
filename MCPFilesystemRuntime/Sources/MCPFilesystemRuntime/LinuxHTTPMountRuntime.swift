@@ -29,6 +29,37 @@ public struct LinuxMountHandoff: Sendable {
     }
 }
 
+/// The generation supervisor owns both the original transport terminal monitor
+/// and the optional resource subscription. Binding happens only after complete
+/// discovery, before handoff; no independent tasks or transparent reconnect.
+private actor ResourceWatchBindings {
+    private var bound = false
+    private var entries: [String: (SDKFilesystemBackend, VirtualFilesystem)] = [:]
+    func bind(fs: VirtualFilesystem, projections: [Mount], options: [String: SDKResourceOptions]) throws {
+        guard !bound else { throw RuntimeBindingError.inconsistentPlan }
+        var next: [String: (SDKFilesystemBackend, VirtualFilesystem)] = [:]
+        for mount in projections where options[mount.name]?.watchesResources == true {
+            guard let backend = mount.backend as? SDKFilesystemBackend, next[mount.name] == nil else {
+                throw RuntimeBindingError.inconsistentPlan
+            }
+            next[mount.name] = (backend, fs)
+        }
+        guard next.count == options.values.filter(\.watchesResources).count else { throw RuntimeBindingError.inconsistentPlan }
+        entries = next; bound = true
+    }
+    func monitor(name: String) async throws {
+        guard let (backend, fs) = entries[name] else { throw RuntimeBindingError.inconsistentPlan }
+        // Invalidate before returning from the SDK callback. Stream termination
+        // or error retires the whole generation through the outer supervisor.
+        try await backend.monitorResourceChanges { change in
+            switch change {
+            case .updated(let uri): try await fs.invalidate(mount: name, uri: uri)
+            case .invalidateAll, .catalogChanged: try await fs.invalidate(mount: name)
+            }
+        }
+    }
+}
+
 /// Experimental binding against the public SDK and existing FUSE driver.
 /// This does not implement a mount broker or install a production executable.
 public enum LinuxHTTPMountRuntime {
@@ -39,12 +70,13 @@ public enum LinuxHTTPMountRuntime {
     public static func run(plan: MountPlan,
                            credential: @Sendable (String) -> String?,
                            toolScripts: ToolScriptProjection? = nil,
+                           resourceOptions: [String: SDKResourceOptions] = [:],
                            mountOwner: @escaping @Sendable (MountPlan) async throws -> LinuxMountHandoff) async throws -> MountRunReceipt {
         guard getuid() == geteuid(), getgid() == getegid(), geteuid() != 0 else {
             throw RuntimeBindingError.privilegedIdentity
         }
         return try await runBound(plan: plan, credential: credential, toolScripts: toolScripts,
-                                  channel: .device, mountOwner: mountOwner)
+                                  channel: .device, resourceOptions: resourceOptions, mountOwner: mountOwner)
     }
 
     /// Internal testSocket seam for the exact same SDK -> VFS -> Linux view ->
@@ -53,11 +85,17 @@ public enum LinuxHTTPMountRuntime {
                          credential: @Sendable (String) -> String?,
                          toolScripts: ToolScriptProjection? = nil,
                          channel: FuseDescriptorDriver.Channel,
+                         resourceOptions: [String: SDKResourceOptions] = [:],
                          mountOwner: @escaping @Sendable (MountPlan) async throws -> LinuxMountHandoff) async throws -> MountRunReceipt {
         try Task.checkCancellation()
         guard toolScripts != nil || !plan.servers.contains(where: \.executableTools) else {
             throw RuntimeBindingError.toolHelperNotAdmitted
         }
+        guard Set(resourceOptions.keys).isSubset(of: Set(plan.servers.map(\.name))),
+              plan.servers.allSatisfy({ $0.resources || resourceOptions[$0.name]?.isDefault != false }) else {
+            throw RuntimeBindingError.inconsistentPlan
+        }
+        let watches = ResourceWatchBindings()
         let admitted = try HTTPRuntimeAdmission.admit(plan, credential: credential)
         // Per-server catalog limits plus the existing global VFS/view limits.
         let limits = FilesystemLimits()
@@ -73,11 +111,15 @@ public enum LinuxHTTPMountRuntime {
                 maximumMessageBytes: limits.toolBytes, timeout: .seconds(10),
                 headers: { server.authorizationHeaders() })
             let client = Client(transport: RetiringHTTPTransport(base: transport, terminal: terminal))
+            let options = resourceOptions[server.name] ?? .init()
             let policy = SDKProjectionPolicy(resources: server.resources, tools: server.tools, skills: server.skills,
-                allowedTools: server.executableTools ? server.allowedTools : [], maximumPages: 128)
+                allowedTools: server.executableTools ? server.allowedTools : [], maximumPages: 128, resourceOptions: options)
+            let monitors: [@Sendable () async throws -> Void] = options.watchesResources ? [
+                { try await watches.monitor(name: server.name) }
+            ] : []
             return OwnedServer<Mount>(discover: {
                 try await SDKFilesystemBackend.discover(name: server.name, client: client, policy: policy, limits: limits)
-            }, monitor: { try await terminal.wait() }, close: {
+            }, monitor: { try await terminal.wait() }, additionalMonitors: monitors, close: {
                 await terminal.retire()
                 try await owner.shutdown()
             })
@@ -94,6 +136,7 @@ public enum LinuxHTTPMountRuntime {
             }
             let handoff: LinuxMountHandoff
             do {
+                try await watches.bind(fs: fs, projections: projections, options: resourceOptions)
                 try Task.checkCancellation()
                 handoff = try await mountOwner(completePlan)
             } catch {
