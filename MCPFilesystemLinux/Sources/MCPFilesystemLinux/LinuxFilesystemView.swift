@@ -132,7 +132,9 @@ public actor LinuxFilesystemView {
                               nodes[ino]?.descriptor.knownSize == d.knownSize else { throw LinuxFailure(EIO) }
                         nodes[ino]!.links += 1
                     } else {
-                        for n in [mount.utf8.count, key.utf8.count, kind.utf8.count] {
+                        for n in [mount.utf8.count, key.utf8.count, kind.utf8.count,
+                                  d.displayName?.utf8.count ?? 0, d.summary?.utf8.count ?? 0,
+                                  d.toolMetadata?.count ?? 0] {
                             guard n <= maximumCatalogBytes - bytes else { throw LinuxFailure(ENOSPC) }
                             bytes += n
                         }
@@ -178,22 +180,49 @@ public actor LinuxFilesystemView {
     private func script(_ n: Node) -> Data? {
         n.descriptor.entry.kind == .tool && n.descriptor.invocationAllowed ? toolScripts?.bytes : nil
     }
-    /// A bounded, read-only subset of the reference user.mcp attributes. Do not
-    /// invent remote metadata that the portable descriptor does not retain.
+    /// Read-only metadata from the frozen catalog. No backend work and no file
+    /// open. The metadata extension is an experimental Swift interface, not a
+    /// claim of reference ABI compatibility. Oversized xattrs fail explicitly.
     public func extendedAttributeNames(_ ino: UInt64) throws -> [String] {
         let n = try node(ino)
+        if ino == Self.root { return ["user.mcp.catalog_version", "user.mcp.layout"] }
+        guard n.descriptor.entry.kind != .directory else { return [] }
+        var names = ["user.mcp.kind", "user.mcp.origin"]
+        if n.descriptor.displayName != nil { names.append("user.mcp.display_name") }
+        if n.descriptor.summary != nil { names.append("user.mcp.description") }
         switch n.descriptor.entry.kind {
-        case .directory: return []
-        case .tool: return script(n) == nil ? ["user.mcp.name"] : ["user.mcp.mime_type", "user.mcp.name"]
-        case .resource, .skill: return ["user.mcp.uri"]
+        case .directory: break
+        case .tool:
+            names += ["user.mcp.name", "user.mcp.tool_metadata", "user.mcp.tool_metadata_size"]
+            if script(n) != nil { names.append("user.mcp.mime_type") }
+        case .resource, .skill: names.append("user.mcp.uri")
         }
+        return names.sorted()
     }
     public func extendedAttribute(_ ino: UInt64, name: String) throws -> Data {
         let n = try node(ino)
         guard try extendedAttributeNames(ino).contains(name) else { throw LinuxFailure(ENODATA) }
-        if name == "user.mcp.mime_type" { return Data("text/x-shellscript".utf8) }
-        guard let key = n.descriptor.entry.remoteKey else { throw LinuxFailure(EIO) }
-        let bytes = Data(key.utf8)
+        let bytes: Data
+        switch name {
+        case "user.mcp.catalog_version": bytes = Data("1".utf8)
+        case "user.mcp.layout": bytes = Data(String(describing: n.descriptor.layout).utf8)
+        case "user.mcp.kind": bytes = Data(String(describing: n.descriptor.entry.kind).utf8)
+        case "user.mcp.origin":
+            guard let origin = n.descriptor.originMount else { throw LinuxFailure(EIO) }
+            bytes = Data(origin.utf8)
+        case "user.mcp.display_name": bytes = Data((n.descriptor.displayName ?? "").utf8)
+        case "user.mcp.description": bytes = Data((n.descriptor.summary ?? "").utf8)
+        case "user.mcp.tool_metadata":
+            guard let metadata = n.descriptor.toolMetadata else { throw LinuxFailure(EIO) }
+            bytes = metadata
+        case "user.mcp.tool_metadata_size":
+            guard let metadata = n.descriptor.toolMetadata else { throw LinuxFailure(EIO) }
+            bytes = Data(String(metadata.count).utf8)
+        case "user.mcp.mime_type": bytes = Data("text/x-shellscript".utf8)
+        default:
+            guard let key = n.descriptor.entry.remoteKey else { throw LinuxFailure(EIO) }
+            bytes = Data(key.utf8)
+        }
         guard bytes.count <= 65_536 else { throw LinuxFailure(E2BIG) }
         return bytes
     }

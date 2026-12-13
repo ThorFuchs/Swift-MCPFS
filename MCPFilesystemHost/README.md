@@ -1,3 +1,10 @@
+# MCPFilesystemHost — current implementation
+
+See [P02-B: shared commands and native mounted surface](../MCPFilesystemRuntime/P02-B.md)
+for the current typed grammar, bounds and verification. The portable executable
+retains check/doctor/help; mounted commands belong to the separate native runtime.
+The original P01-A record below is preserved as historical evidence.
+
 # MCPFilesystemHost — P01-A
 
 **Experimental source candidate. Configuration admission only.** Refs #86 and D5 #85. No RC1 root changes or release admission. This dependency-free slice validates typed mount/server plans before any future host runtime is allowed to create clients, processes or mounts. It performs no credential lookup, network access, subprocess execution or mountpoint inspection. An admitted plan is not a trusted mount or authorization receipt.

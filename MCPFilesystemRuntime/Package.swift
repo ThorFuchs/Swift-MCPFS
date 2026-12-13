@@ -30,6 +30,7 @@ let package = Package(
         ]),
         .executableTarget(name: "SwiftMCPFSNative", dependencies: ["MCPFilesystemRuntime",
             .product(name: "MCPFilesystemHost", package: "MCPFilesystemHost"),
+            .product(name: "MCPFilesystemLinux", package: "MCPFilesystemLinux"),
             .product(name: "MCPFilesystemMountBroker", package: "MCPFilesystemMountBroker")]),
         // Qualification-only local server, not a shipping executable.
         .executableTarget(name: "MCPFSRuntimeHTTPFixture", dependencies: [

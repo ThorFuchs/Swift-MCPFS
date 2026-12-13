@@ -90,6 +90,10 @@ public struct EntryDescriptor: Sendable {
     public let invocationAllowed: Bool
     /// Known without fetching. Resource/skill sizes are unknown until open.
     public let knownSize: Int?
+    /// Frozen catalog metadata; retrieving it never opens or invokes the entry.
+    public let displayName: String?, summary: String?
+    public let toolMetadata: Data?
+    public let layout: NamespaceLayout
 }
 
 public struct FileHandle: Hashable, Sendable {
@@ -227,7 +231,10 @@ public actor VirtualFilesystem {
         let n = try node(path)
         return .init(entry: n.entry, originMount: n.originMount,
                      invocationAllowed: n.invocationAllowed,
-                     knownSize: n.entry.kind == .tool ? n.metadata.count : nil)
+                     knownSize: n.entry.kind == .tool ? n.metadata.count : nil,
+                     displayName: n.displayName, summary: n.summary,
+                     toolMetadata: n.entry.kind == .tool ? n.metadata : nil,
+                     layout: layout)
     }
 
     /// Size of the immutable open snapshot, without copying its bytes.

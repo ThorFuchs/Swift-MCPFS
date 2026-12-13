@@ -4,7 +4,7 @@
 Run under the reviewed outer artifact/loader/host admission. Physical cases are
 NOT_RUN until a real non-root private Linux namespace and reviewed ELF hashes.
 """
-import argparse, errno, hashlib, json, os, pathlib, pty, re, select, signal, socket, stat, subprocess, sys, tempfile, time
+import argparse, errno, hashlib, json, os, pathlib, pty, re, select, signal, socket, stat, subprocess, sys, tempfile, termios, time
 P = pathlib.Path
 ENV = {'PATH':'/usr/bin:/bin','LC_ALL':'C'}
 
@@ -19,6 +19,11 @@ def sha(path):
 
 def record(path, value):
     path.write_text(json.dumps(value, sort_keys=True, indent=2)+'\n')
+
+
+def leaf_record(path, info):
+    return {'path':str(path),'dev':info.st_dev,'ino':info.st_ino,
+            'uid':info.st_uid,'gid':info.st_gid,'mode':oct(stat.S_IMODE(info.st_mode))}
 
 
 def verified(path, digest, executable=False):
@@ -90,8 +95,14 @@ class Terminal:
     def __init__(self, argv, env, log):
         self.log=log.open('wb'); self.pid,self.fd=pty.fork(); self.code=None
         if self.pid==0:
-            try: os.execve(argv[0],argv,env)
-            except OSError: os._exit(127)
+            try:
+                # Keep the actual terminal signal path, but do not echo VINTR
+                # as "^C" into the first otherwise exact runtime receipt line.
+                attrs=termios.tcgetattr(0)
+                attrs[3]=(attrs[3] | termios.ISIG) & ~termios.ECHO
+                termios.tcsetattr(0,termios.TCSANOW,attrs)
+                os.execve(argv[0],argv,env)
+            except (OSError,termios.error): os._exit(127)
     def drain(self):
         while select.select([self.fd],[],[],0)[0]:
             try: data=os.read(self.fd,8192)
@@ -108,6 +119,8 @@ class Terminal:
         return self.code
     def ctrl_c(self):
         need(self.poll() is None and os.tcgetpgrp(self.fd)==self.pid and os.getpgid(self.pid)==self.pid,'not own PTY foreground group')
+        attrs=termios.tcgetattr(self.fd)
+        need(attrs[3]&termios.ISIG and not attrs[3]&termios.ECHO and attrs[6][termios.VINTR] in (3,b'\x03'),'PTY VINTR configuration')
         os.write(self.fd,b'\x03')
     def terminate(self):
         if self.poll() is None: os.kill(self.pid,signal.SIGTERM)
@@ -125,29 +138,40 @@ class Terminal:
 class Case:
     def __init__(self,evidence,name):
         self.dir=evidence/name; self.dir.mkdir(mode=0o700)
+        self.events=[]; self.event('case-started',case=name)
         self.parent=P(tempfile.mkdtemp(prefix='mcpfs-native-q3-',dir='/tmp')); self.path=self.parent/'mnt'; self.path.mkdir(mode=0o700)
         self.original=self.path.stat(); self.before=snapshot(); self.mount=None
         need(not related(self.before,self.path),'occupied mountpoint')
         (self.dir/'before.mountinfo').write_bytes(self.before)
-        record(self.dir/'leaf-before.json',{'path':str(self.path),'dev':self.original.st_dev,'ino':self.original.st_ino})
+        record(self.dir/'leaf-before.json',leaf_record(self.path,self.original))
+    def event(self,name,**facts):
+        self.events.append({'event':name,'monotonicNS':time.monotonic_ns(),**facts})
+        record(self.dir/'events.json',self.events)
     def observe(self,live):
         rows=until(lambda: related(snapshot(),self.path),live,30)
         need(len(rows)==1,'mount stack'); row=rows[0]; f=row.split(); i=f.index('-')
         need(f[4]==str(self.path) and f[i+1]=='fuse' and re.fullmatch(r'mcpfs-[0-9a-f-]{36}',f[i+2]),'mount identity')
         need(set(f[5].split(','))>={'ro','nosuid','nodev','noexec'},'mount flags')
         need(set(f[i+3].split(','))>={'default_permissions',f'user_id={os.geteuid()}',f'group_id={os.getegid()}'},'superblock flags')
+        need(f[3]=='/' and not set(f[i+3].split(','))&{'allow_other','allow_root'},'unexpected root/access policy')
         need(i==6,'unexpected propagation/optional mount fields')
+        need(all(r.split()[0]!=f[0] and f[i+2] not in r.split() for r in self.before.decode().splitlines()),'mount identity already present')
         self.mount=(f[0],f[i+2]); (self.dir/'mounted.mountinfo').write_text(row+'\n')
+        self.event('mount-observed',mountID=f[0],source=f[i+2])
     def finish(self):
         after=snapshot(); (self.dir/'after.mountinfo').write_bytes(after)
         need(not related(after,self.path),'residual mount path')
         if self.mount:
             mid,source=self.mount; need(all(r.split()[0]!=mid and source not in r.split() for r in after.decode().splitlines()),'residual mount identity')
-        s=self.path.stat(); record(self.dir/'leaf-after.json',{'path':str(self.path),'dev':s.st_dev,'ino':s.st_ino})
+        s=self.path.stat(); record(self.dir/'leaf-after.json',leaf_record(self.path,s))
         need((s.st_dev,s.st_ino)==(self.original.st_dev,self.original.st_ino),'original leaf not restored')
+        self.event('cleanup-verified',mountAbsent=True,originalLeafRestored=True)
         self.path.rmdir(); self.parent.rmdir()
     def hold(self):
-        (self.dir/'hold.mountinfo').write_bytes(snapshot()); print('HOLD retained '+str(self.parent),flush=True)
+        (self.dir/'hold.mountinfo').write_bytes(snapshot())
+        failure=sys.exc_info()[1]
+        self.event('case-hold',reason=str(failure) if failure else 'incomplete witness',retainedPath=str(self.parent))
+        print('HOLD retained '+str(self.parent),flush=True)
 
 
 def argv(a,port,case):
@@ -174,11 +198,13 @@ def receipt(case,stop,prepared,discovered):
 
 
 def stop_owned(proc, graceful=False):
-    if proc is None or proc.poll() is not None: return
+    if proc is None: return None
+    if proc.poll() is not None: return {'pid':proc.pid,'exit':proc.returncode,'joined':True}
     if graceful and proc.stdin and not proc.stdin.closed: proc.stdin.close()
     else: proc.terminate()
     try: proc.wait(timeout=30)
     except subprocess.TimeoutExpired: print('HOLD owned process did not join: '+str(proc.pid),flush=True)
+    return {'pid':proc.pid,'exit':proc.returncode,'joined':proc.returncode is not None}
 
 
 def discovery(a,evidence,env):
@@ -197,11 +223,12 @@ def discovery(a,evidence,env):
                     need(b'mcp-method: server/discover' in headers.split(b'\r\n'),'not actual discovery request')
                     (case.dir/'discovery-request.bin').write_bytes(raw)
                     need(proc.poll() is None and not related(snapshot(),case.path),'premature mount or exit')
+                    case.event('discovery-request-held',runtimePID=proc.pid,mountAbsent=True)
                     proc.send_signal(signal.SIGTERM); code=proc.wait(timeout=15)
             record(case.dir/'process-exits.json',{'runtime':code}); need(code==130,'discovery cancellation exit')
             receipt(case,'cancelled',False,0); case.finish(); ok=True
     finally:
-        stop_owned(proc)
+        record(case.dir/'owned-processes.json',{'runtime':stop_owned(proc)})
         if not ok: case.hold()
 
 
@@ -216,7 +243,7 @@ print(json.dumps(results)); sys.exit(0 if all(x in (errno.EROFS,errno.EACCES,err
 
 
 def terminal_case(a,evidence,env,mode,label):
-    case=Case(evidence,label); fx=term=None; ok=False
+    case=Case(evidence,label); fx=term=None; terminal_result=None; ok=False
     try:
         fx=fixture(a,case,mode,env); port=port_of(case,fx)
         term=Terminal(argv(a,port,case),env,case.dir/'runtime.log')
@@ -227,8 +254,14 @@ def terminal_case(a,evidence,env,mode,label):
         with (case.dir/'read.bin').open('wb') as out:
             read=subprocess.run(['/usr/bin/cat','--',str(resource)],env=ENV,stdout=out,stderr=subprocess.PIPE,timeout=15)
         need(read.returncode==0 and (case.dir/'read.bin').read_bytes()==b'Hello MCPFS','physical read failed')
-        record(case.dir/'pty.json',{'pid':term.pid,'foregroundPGID':os.tcgetpgrp(term.fd),'signal':'terminal VINTR'})
-        term.ctrl_c(); rc=term.wait(30); term.close(); term=None
+        attrs=termios.tcgetattr(term.fd)
+        record(case.dir/'pty.json',{'pid':term.pid,'foregroundPGID':os.tcgetpgrp(term.fd),'signal':'terminal VINTR',
+            'isig':bool(attrs[3]&termios.ISIG),'echo':bool(attrs[3]&termios.ECHO),
+            'vintr':attrs[6][termios.VINTR] if isinstance(attrs[6][termios.VINTR],int) else attrs[6][termios.VINTR][0]})
+        case.event('terminal-vintr',runtimePID=term.pid,foregroundPGID=os.tcgetpgrp(term.fd))
+        term.ctrl_c(); rc=term.wait(30)
+        terminal_result={'pid':term.pid,'exit':rc,'joined':True}
+        term.close(); term=None
         need(rc==130,'terminal signal exit'); receipt(case,'cancelled',True,1)
         fx.stdin.close(); fc=fx.wait(timeout=15)
         record(case.dir/'process-exits.json',{'runtime':rc,'fixture':fc,'reader':read.returncode,'writeProbe':denied.returncode})
@@ -239,8 +272,9 @@ def terminal_case(a,evidence,env,mode,label):
             term.terminate()
             try: term.wait(30)
             except subprocess.TimeoutExpired: print('HOLD owned PTY runtime not joined',flush=True)
+            terminal_result={'pid':term.pid,'exit':term.code,'joined':term.code is not None}
             term.close()
-        stop_owned(fx,True)
+        record(case.dir/'owned-processes.json',{'runtime':terminal_result,'fixture':stop_owned(fx,True)})
         if not ok: case.hold()
 
 
@@ -253,29 +287,46 @@ def loss(a,evidence,env,mode):
             case.observe(lambda:runtime.poll() is None)
             reader=subprocess.Popen(['/usr/bin/cat','--',str(case.path/'resources/resource/demo/text')],env=ENV,stdout=out,stderr=err)
             until(lambda: (case.dir/'fixture.log').read_text().splitlines().count('FIXTURE_READ_ENTERED')==1,lambda:fx.poll() is None and runtime.poll() is None and reader.poll() is None,8)
-            need(reader.poll() is None and runtime.poll() is None,'read not active at fault')
+            need(fx.poll() is None and reader.poll() is None and runtime.poll() is None,'read not active at fault')
+            case.event('provider-entered-read-held',fixturePID=fx.pid,runtimePID=runtime.pid,readerPID=reader.pid,readBytes=(case.dir/'read.bin').stat().st_size)
+            need((case.dir/'read.bin').stat().st_size==0,'provider released bytes before fault')
             # Exact owned synthetic fixture PID, no signal to arbitrary servers.
             fx.kill(); fc=fx.wait(timeout=5); rr=reader.wait(timeout=20); rc=runtime.wait(timeout=30)
+            case.event('fault-outcomes-joined',fixtureExit=fc,readerExit=rr,runtimeExit=rc)
         record(case.dir/'process-exits.json',{'fixture':fc,'reader':rr,'runtime':rc,'providerEntryObserved':True,'fixtureCrashNotGracefulJoin':True})
         need(fc==-signal.SIGKILL and rr!=0 and rc==74 and (case.dir/'read.bin').read_bytes()==b'','fault outcome')
         need((case.dir/'fixture.log').read_text().splitlines().count('FIXTURE_READ_ENTERED')==1,'provider entry count')
         receipt(case,'sessionEnded(0)',True,1); case.finish(); ok=True
     finally:
-        stop_owned(reader); stop_owned(runtime); stop_owned(fx,True)
+        record(case.dir/'owned-processes.json',{'reader':stop_owned(reader),'runtime':stop_owned(runtime),'fixture':stop_owned(fx,True)})
         if not ok: case.hold()
 
 
 def selftest():
     with tempfile.TemporaryDirectory() as d:
-        log=P(d)/'pty.log'
-        code='import signal,sys,time; signal.signal(signal.SIGINT,lambda *_:sys.exit(130)); print("READY",flush=True); time.sleep(10)'
+        log=P(d)/'runtime.log'
+        expected='MCPFS_RUNTIME_RECEIPT stop=cancelled acquired=1 discovered=1 prepared=true retired=true closed=1 finalized=true cleanupFailures=0'
+        code='import signal,sys,time; line='+repr(expected)+'; signal.signal(signal.SIGINT,lambda *_:(print(line,flush=True),sys.exit(130))); print("READY",flush=True); time.sleep(10)'
         term=Terminal([sys.executable,'-c',code],dict(os.environ),log)
         try:
             until(lambda: (term.drain() or b'READY' in log.read_bytes()),lambda:term.poll() is None,3)
             term.ctrl_c(); need(term.wait(3)==130,'PTY control')
         finally:
             term.terminate(); term.wait(5); term.close()
-    print('Q3_NEGATIVE_HARNESS_SELFTEST_PASS; NO_FUSE')
+        case=argparse.Namespace(dir=P(d))
+        receipt(case,'cancelled',True,1)
+        valid=log.read_text()
+        for bad in (valid+expected+'\n', valid.replace(expected,''), valid.replace('closed=1','closed=0'), valid+'BROKER_HOLD\n'):
+            log.write_text(bad)
+            try: receipt(case,'cancelled',True,1)
+            except RuntimeError: pass
+            else: raise RuntimeError('invalid lifecycle receipt accepted')
+        # Exec failure must exit the forked child, never resume its supervisor.
+        term=Terminal(['/no/such/q3-runtime'],ENV,P(d)/'exec-failure.log')
+        try: need(term.wait(3)==127,'failed exec child did not exit')
+        finally:
+            term.terminate(); term.wait(5); term.close()
+    print('Q3_NEGATIVE_HARNESS_SELFTEST_PASS cases=6; SYNTHETIC_RECEIPTS_AND_REAL_PTY; NO_FUSE')
 
 
 def main():

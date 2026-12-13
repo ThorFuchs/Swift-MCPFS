@@ -21,4 +21,15 @@ int mcpfs_encode_open(uint8_t *out, size_t capacity, uint64_t handle, int direct
 int mcpfs_encode_ioctl(uint8_t *out, size_t capacity, int32_t result);
 int mcpfs_open_tool(const char *path, int32_t *out);
 int mcpfs_tool_ioctl(int32_t fd, uint32_t cmd, uint8_t *frame, size_t count, int32_t *status);
+// Metadata-only client. File descriptors use O_PATH, so resource OPEN/READ is
+// never submitted. Root search requires an actual mountpoint. Every descendant
+// must retain the root's owner, device and statx mount ID; no symlinks are followed.
+int mcpfs_catalog_open(const char *path, int require_root, int32_t *out);
+int mcpfs_catalog_verify(const char *path, int32_t fd, int require_root);
+int mcpfs_catalog_list(int32_t fd, char *out, size_t capacity,
+    size_t maximum_entries, size_t *used, size_t *entries);
+int mcpfs_catalog_child(int32_t root, int32_t parent, const char *name,
+    int32_t *out, int32_t *is_directory);
+int mcpfs_catalog_attribute(int32_t fd, const char *name,
+    uint8_t *out, size_t capacity, size_t *used);
 #endif

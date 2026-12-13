@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: Apache-2.0
 """PTY/process-group characterization of the actual C broker, not fusermount/FUSE."""
-import argparse, errno, os, pathlib, pty, select, signal, tempfile, time
+import argparse, errno, json, os, pathlib, pty, re, select, signal, tempfile, time
 
 
 def require(ok, message):
@@ -14,7 +14,8 @@ def run(binary, phase, sig, output):
         root = pathlib.Path(name)
         pid, master = pty.fork()
         if pid == 0:
-            os.execv(binary, [binary, 'parent', phase, str(root)])
+            try: os.execv(binary, [binary, 'parent', phase, str(root)])
+            except OSError: os._exit(127)
         raw = bytearray(); status = None; child = None; child_group = None
         deadline = time.monotonic() + 12
         try:
@@ -63,8 +64,16 @@ def run(binary, phase, sig, output):
             code = os.waitstatus_to_exitcode(status)
             line = f'{phase} {sig.name} parentPGID={pid} helperPGID={child_group} exit={code}'
             output.write(line+'\n'+raw.decode(errors='replace')+'\n'); output.flush()
+            matches=re.findall(rb'HELPER_RESULT status=(\d+) joined=([01]) stopped=([01]) descriptor=([01])(?:\r?\n|$)',raw)
+            require(len(matches)==1,'missing or duplicate helper result')
+            helper_status,joined,stopped,descriptor=map(int,matches[0])
+            output.write('HELPER_SIGNAL_RECEIPT '+json.dumps({'phase':phase,'signal':sig.name,
+                'signalRoute':'terminal VINTR' if sig==signal.SIGINT else 'owned foreground group',
+                'parentPID':pid,'parentPGID':pid,'helperPID':child,'helperPGID':child_group,
+                'parentExit':code,'helperStatus':helper_status,'joined':bool(joined),
+                'stopObserved':bool(stopped),'descriptorValid':bool(descriptor)},sort_keys=True)+'\n'); output.flush()
             require(code == 0 and child_group == child and child_group != pid and
-                    b'HELPER_RESULT status=0 joined=1 stopped=1 descriptor=1' in raw,
+                    (helper_status,joined,stopped,descriptor)==(0,1,1,1),
                     'helper group isolation/ownership witness failed')
         finally:
             if status is None:

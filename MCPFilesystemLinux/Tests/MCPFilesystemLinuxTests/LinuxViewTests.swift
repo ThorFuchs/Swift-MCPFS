@@ -269,10 +269,10 @@ private func decode(_ data: Data) throws -> [Dirent] {
     #expect(try await view.attributes(ino, handle: h).size == body.count)
     #expect(try await view.read(ino, handle: h, offset: 10, count: 5) == Data(body[10..<15]))
     #expect(try await view.read(denied, handle: d, offset: 0, count: 4096) == Data("metadata".utf8))
-    #expect(try await view.extendedAttributeNames(ino) == ["user.mcp.mime_type", "user.mcp.name"])
+    #expect(try await view.extendedAttributeNames(ino) == ["user.mcp.kind", "user.mcp.mime_type", "user.mcp.name", "user.mcp.origin", "user.mcp.tool_metadata", "user.mcp.tool_metadata_size"])
     #expect(try await view.extendedAttribute(ino, name: "user.mcp.name") == Data("run".utf8))
     #expect(try await view.extendedAttribute(alias, name: "user.mcp.mime_type") == Data("text/x-shellscript".utf8))
-    #expect(try await view.extendedAttributeNames(denied) == ["user.mcp.name"])
+    #expect(try await view.extendedAttributeNames(denied) == ["user.mcp.kind", "user.mcp.name", "user.mcp.origin", "user.mcp.tool_metadata", "user.mcp.tool_metadata_size"])
     let res = try await inode(view, "/alpha/resources/foo/a/b")
     #expect(try await view.extendedAttribute(res, name: "user.mcp.uri") == Data("foo://a/b".utf8))
     await #expect(throws: LinuxFailure(ENODATA)) { try await view.extendedAttribute(res, name: "user.mcp.mime_type") }

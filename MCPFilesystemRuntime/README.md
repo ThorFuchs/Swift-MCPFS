@@ -1,3 +1,10 @@
+# MCPFilesystemRuntime — current implementation
+
+See [P02-B: mounted commands and combined Q3 qualification](P02-B.md) for the
+current experimental source, command syntax, actual local Swift 6.4.2 evidence
+and the prepared successor ARM64/physical handoff. Release admission remains
+open. The original P01-B2-A record below is preserved as historical evidence.
+
 # P01-B2-A — concrete HTTP runtime and Linux descriptor binding
 
 Refs #86, #88 and SDK follow-up #89. **SOURCE_CANDIDATE / PORTABLE_AND_DESCRIPTOR_CONTROLS_PASS / NATIVE_SDK_NOT_RUN / REVIEW_REQUIRED / RELEASE_NOT_ADMITTED.** Exact predecessor `56066dcd27947a5128887f880507c8ca6c792501` / tree `6a29ee1f40e799d2d9de4d53bbd3ccd6c47e851c`. Independent experimental Linux consumer, not a root SDK product or a replacement for the existing D5 fixture. Root manifest, pins, SDK source, D5, CI and RC1 remain unchanged.

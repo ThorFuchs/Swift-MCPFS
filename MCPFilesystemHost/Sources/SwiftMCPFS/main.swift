@@ -28,7 +28,7 @@ do {
         #else
         diagnostic("NOT_ADMITTED: mountpoint doctor is Linux-only"); exit(69)
         #endif
-    case .mount: throw CLIError.unavailable
+    case .mount, .invoke, .search, .inspect, .toolHelp: throw CLIError.unavailable
     }
 } catch let error as CLIError {
     let (code, message) = CommandSurface.rejection(error, profile: .portable)
