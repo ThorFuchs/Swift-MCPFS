@@ -8,29 +8,27 @@ import MCPFilesystemRuntime
 func diagnostic(_ message: String) {
     FileHandle.standardError.write(Data((message + "\n").utf8))
 }
-let usage = """
-swift-mcpfs-native (experimental P01-B2-B, native qualification required)
-  mount --experimental-native ENDPOINT ABSOLUTE_MOUNTPOINT [options]
-  mount --experimental-native ABSOLUTE_MOUNTPOINT --server NAME ENDPOINT [options] ...
-HTTP(S) only; no executable tools. Both parent and mountpoint must be owner-private 0700.
-Use SIGINT/SIGTERM (Ctrl-C) to stop this foreground generation and finalize its own mount.
-No standalone path-based unmount, daemon, or release admission.
-Use the independent swift-mcpfs check/doctor commands for configuration/preflight.
-"""
-let args = Array(CommandLine.arguments.dropFirst())
-if args == ["--help"] || args == ["help"] { print(usage); exit(0) }
-guard args.count >= 4, args[0] == "mount", args[1] == "--experimental-native" else {
-    diagnostic("NOT_ADMITTED: experimental foreground mount requires explicit opt-in"); exit(69)
-}
 let plan: MountPlan
 let broker: LinuxMountBroker
 do {
-    plan = try MountPlan.parse(Array(args.dropFirst(2)))
+    let action = try CommandSurface.parse(Array(CommandLine.arguments.dropFirst()), profile: .native)
+    switch action {
+    case .help(let topic): print(CommandSurface.usage(profile: .native, topic: topic)); exit(0)
+    case .check(let checked): print(CommandSurface.checkReceipt(checked)); exit(0)
+    case .doctor(let checked):
+        // Construct the exact broker preflight, not a second admission engine.
+        // No signal handler, credentials, client, helper spawn or mount.
+        _ = try LinuxMountBroker(plan: checked)
+        print("BROKER_PREFLIGHT_VALID: owner-private path, namespace, helper and device; runtime admission NOT_RUN")
+        exit(0)
+    case .mount(let requested): plan = requested
+    }
     try ForegroundStop.install()
     if ForegroundStop.requested { exit(130) }
     broker = try LinuxMountBroker(plan: plan)
-} catch let e as PlanError {
-    diagnostic("CONFIGURATION_REJECTED: \(e.rawValue)"); exit(64)
+} catch let error as CLIError {
+    let (code, message) = CommandSurface.rejection(error, profile: .native)
+    diagnostic(message); exit(code)
 } catch let e as MountBrokerError {
     diagnostic("BROKER_PREFLIGHT_HOLD: \(e.rawValue)"); exit(65)
 } catch {
