@@ -110,7 +110,12 @@ int mcpfs_run_helper(const char *helper, const char *path, const char *options,
     sigaddset(&defaults, SIGINT); sigaddset(&defaults, SIGTERM); sigaddset(&defaults, SIGPIPE);
     if (!e) e = posix_spawnattr_setsigmask(&attr, &empty);
     if (!e) e = posix_spawnattr_setsigdefault(&attr, &defaults);
-    if (!e) e = posix_spawnattr_setflags(&attr, POSIX_SPAWN_SETSIGMASK | POSIX_SPAWN_SETSIGDEF);
+    // The foreground CLI latches terminal INT/TERM and owns cancellation.
+    // Do not let the terminal also kill the helper in the middle of mount or
+    // unmount. An isolated child group does not change the owned PID deadline,
+    // signal defaults, wait/reap, or descriptor/mount reconciliation contract.
+    if (!e) e = posix_spawnattr_setpgroup(&attr, 0);
+    if (!e) e = posix_spawnattr_setflags(&attr, POSIX_SPAWN_SETSIGMASK | POSIX_SPAWN_SETSIGDEF | POSIX_SPAWN_SETPGROUP);
     char *mount_args[] = {(char *)helper, "-o", (char *)options, "--", (char *)path, NULL};
     char *unmount_args[] = {(char *)helper, "-u", "--", (char *)path, NULL};
     char *mount_env[] = {"_FUSE_COMMFD=3", "PATH=/usr/bin:/bin", "LC_ALL=C", NULL};

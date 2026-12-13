@@ -34,10 +34,19 @@ private func controlEOF() async throws {
 }
 private func run() async throws {
     let args = Array(CommandLine.arguments.dropFirst())
-    guard args.count == 1, ["json", "sse"].contains(args[0]) else { throw FixtureError.arguments }
+    guard let mode = args.first, ["json", "sse"].contains(mode),
+          args.count == 1 || (args.count == 2 && args[1] == "--hold-read") else { throw FixtureError.arguments }
+    let holdRead = args.count == 2
     let witness = Witness()
     let resource = ResourceProvider(definition: try json(#"{"uri":"resource://demo/text","name":"text","mimeType":"text/plain"}"#)) { _, _ in
         await witness.read()
+        // Qualification-only barrier: actual SDK provider entered but no
+        // response has been returned. The supervisor may terminate only this
+        // owned fixture process to witness loss during the outstanding read.
+        if holdRead {
+            emit("FIXTURE_READ_ENTERED")
+            try await Task.sleep(for: .seconds(3600))
+        }
         return try json(#"{"resultType":"complete","contents":[{"uri":"resource://demo/text","text":"Hello MCPFS"}]}"#)
     }
     let tool = ToolRegistration(definition: try json(#"{"name":"run","inputSchema":{"type":"object"}}"#)) { _, _ in
