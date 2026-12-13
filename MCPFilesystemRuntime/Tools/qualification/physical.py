@@ -174,7 +174,7 @@ def stage(a, candidate):
     manifest(target)
     verify_build(prior, candidate)
     verify_stage(target, prior, receipt, candidate)
-    print("P03_RUNTIME_STAGE_PASS libraries=15; PHYSICAL_NOT_RUN")
+    print("P03D_RUNTIME_STAGE_PASS libraries=15; PHYSICAL_NOT_RUN")
     print("STAGE=" + str(target))
     print("STAGE_MANIFEST_SHA256=" + b.sha(target / "SHA256SUMS"))
 
@@ -298,13 +298,18 @@ def run_physical(a, candidate, run):
         "P02 matrix receipt")
     for mode in ("json", "sse"):
         b.req(output.splitlines().count("P02_SURFACE_CASE_PASS " + mode) == 1, "P02 case receipt")
+    output = command("p03d-fidelity", ["/usr/bin/python3", "-B", src / R / "Tools/qualify-fidelity.py", *common, *extra,
+        "--evidence-dir", evidence / "fidelity"], timeout=300, merged=True)
+    b.req(output.splitlines().count("P03D_FIDELITY_NATIVE_MATRIX_PASS cases=2; PHYSICAL_CACHE_NOT_RUN") == 1, "P03-D matrix receipt")
+    for mode in ("json", "sse"):
+        b.req(output.splitlines().count("P03D_FIDELITY_CASE_PASS " + mode) == 1, "P03-D case receipt")
     _, _, _, _, _, after, loader_after = admission(a, candidate)
     b.write(evidence / "host-after.json", after)
     b.write(evidence / "loader-after.json", loader_after)
     b.req({k: v for k, v in info.items() if k != "freeBytes"} == {k: v for k, v in after.items() if k != "freeBytes"}, "host identity drift")
     b.req(loaded["dependencies"] == loader_after["dependencies"] and
           b.sha(prior / "evidence/SHA256SUMS") == build_hash and b.sha(target / "SHA256SUMS") == stage_hash, "artifact/loader drift")
-    print("P03_P02_REGRESSION_PHYSICAL_PASS_SCOPED cases=13; P03_FEATURES_PHYSICAL_NOT_RUN; SECURITY_REVIEW_REQUIRED; RELEASE_NOT_ADMITTED", flush=True)
+    print("P03D_PHYSICAL_PASS_SCOPED cases=15; PHYSICAL_CACHE_NOT_RUN; SECURITY_REVIEW_REQUIRED; RELEASE_NOT_ADMITTED", flush=True)
 
 
 def selftest():
@@ -328,7 +333,7 @@ def selftest():
             pass
         else:
             raise RuntimeError("invalid loader admitted")
-    print("P03_PHYSICAL_REFEREE_SELFTEST_PASS; NO_FUSE")
+    print("P03D_PHYSICAL_REFEREE_SELFTEST_PASS; NO_FUSE")
 
 
 def main():
@@ -356,7 +361,7 @@ def main():
         print(json.dumps(info, indent=2))
         print("BUILD_MANIFEST_SHA256=" + b.sha(prior / "evidence/SHA256SUMS"))
         print("STAGE_MANIFEST_SHA256=" + b.sha(target / "SHA256SUMS"))
-        print("P03_PHYSICAL_PREFLIGHT_PASS; PHYSICAL_NOT_RUN")
+        print("P03D_PHYSICAL_PREFLIGHT_PASS; PHYSICAL_NOT_RUN")
         return 0
     b.req(a.host_window_confirmed and a.physical_storage_confirmed and a.source_review_confirmed, "explicit host/storage/source review required")
     b.req(all(value and re.fullmatch("[0-9a-f]{64}", value) for value in (
@@ -366,7 +371,7 @@ def main():
     prior = a.build_run.resolve(strict=True)
     target = a.stage.resolve(strict=True)
     b.req(not parent.is_relative_to(prior) and not parent.is_relative_to(target), "output parent inside build/stage")
-    run = P(tempfile.mkdtemp(prefix="P03-PHYSICAL-", dir=parent))
+    run = P(tempfile.mkdtemp(prefix="P03D-PHYSICAL-", dir=parent))
     (run / "evidence").mkdir(mode=0o700)
     print("RUN=" + str(run), flush=True)
     status = "HOLD"

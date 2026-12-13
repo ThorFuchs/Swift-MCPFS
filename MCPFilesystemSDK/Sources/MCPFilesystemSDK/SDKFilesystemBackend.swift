@@ -13,13 +13,24 @@ public struct SDKResourceOptions: Sendable {
     public let concreteResources: [ConcreteResourceGrant]
     public let watchURIs: [String]
     public let watchCatalogChanges: Bool
+    public let maximumCacheTTL: Duration?
+    public let dynamicSkills: Bool
     public var watchesResources: Bool { watchCatalogChanges || !watchURIs.isEmpty }
-    public var isDefault: Bool { representation == .exactSingle && concreteResources.isEmpty && !watchesResources }
+    public var resourceDefaults: Bool { representation == .exactSingle && concreteResources.isEmpty && !watchesResources && maximumCacheTTL == nil }
+    public var isDefault: Bool { resourceDefaults && !dynamicSkills }
+    public func validate() throws {
+        if let maximumCacheTTL {
+            guard maximumCacheTTL > .zero, maximumCacheTTL <= .seconds(30), representation == .exactSingle, !watchURIs.isEmpty else {
+                throw FilesystemError.invalidCatalog
+            }
+        }
+    }
     public init(representation: ResourceRepresentation = .exactSingle,
                 concreteResources: [ConcreteResourceGrant] = [], watchURIs: [String] = [],
-                watchCatalogChanges: Bool = false) {
+                watchCatalogChanges: Bool = false, maximumCacheTTL: Duration? = nil, dynamicSkills: Bool = false) {
         self.representation = representation; self.concreteResources = concreteResources
         self.watchURIs = watchURIs; self.watchCatalogChanges = watchCatalogChanges
+        self.maximumCacheTTL = maximumCacheTTL; self.dynamicSkills = dynamicSkills
     }
 }
 
@@ -53,6 +64,8 @@ public struct SDKFilesystemBackend: FilesystemBackend {
     private let client: Client
     private let resourceKeys: Set<Data>
     private let skillFiles: [Data: SkillEntry]
+    private let dynamicFiles: [Data: DynamicSkillReadAuthority]
+    private let maximumCacheTTL: Duration?
     private let allowedTools: Set<Data>
     private let limits: FilesystemLimits
     private let representation: ResourceRepresentation
@@ -76,7 +89,8 @@ public struct SDKFilesystemBackend: FilesystemBackend {
             maximumEntries: limits.catalogEntries, maximumBytes: limits.catalogBytes)
         try budget.charge(nameBytes.count)
         let options = policy.resourceOptions
-        guard policy.resources || options.isDefault else { throw FilesystemError.denied }
+        try options.validate()
+        guard (policy.resources || options.resourceDefaults) && (policy.skills || !options.dynamicSkills) else { throw FilesystemError.denied }
         guard options.concreteResources.count <= min(256, limits.catalogEntries),
               options.watchURIs.count <= 256 else { throw FilesystemError.limitExceeded }
         var grantKeys = Set<Data>()
@@ -89,10 +103,14 @@ public struct SDKFilesystemBackend: FilesystemBackend {
         for uri in options.watchURIs { try budget.charge(uri.utf8.count) }
         // The SDK validates wire responses and its configured JSON limits.
         let server = try await client.discover()
-        guard options.isDefault || server.capabilities["resources"] != nil else { throw FilesystemError.denied }
+        guard options.resourceDefaults || server.capabilities["resources"] != nil else { throw FilesystemError.denied }
+        if options.dynamicSkills {
+            guard server.capabilities["resources"] != nil, server.extensionSettings(SkillsClient.extensionIdentifier)?.objectValue?["directoryRead"]?.booleanValue == true else { throw FilesystemError.denied }
+        }
         var items: [CatalogItem] = []
         var resources: Set<Data> = [], tools: Set<Data> = []
         var skillFiles: [Data: SkillEntry] = [:]
+        var dynamicFiles: [Data: DynamicSkillReadAuthority] = [:]
         let codecLimits = client.configuration.limits
 
         if policy.resources && server.capabilities["resources"] != nil {
@@ -180,14 +198,20 @@ public struct SDKFilesystemBackend: FilesystemBackend {
             let skills = SkillsClient(client: client)
             var authority = FixedSkillAuthority()
             var entries: [Data: SkillEntry] = [:]
+            var dynamicEntries: [Data: SkillEntry] = [:]
             budget.beginListing()
             var cursor: String?
             repeat {
                 try budget.beginPage()
-                let page = try await skills.list(cursor: cursor)
+                let page = try await skills.list(cursor: cursor, includeDynamic: options.dynamicSkills)
                 for entry in page.items {
                     // Retain the validated original entry; charge every manifest and claim.
                     try budget.charge(try WireCodec.write(entry.raw, limits: codecLimits).result.count)
+                    if entry.isDynamic {
+                        let key = Data(entry.uri.utf8)
+                        guard options.dynamicSkills, dynamicEntries[key] == nil else { throw SDKProjectionError.invalidSkillManifest }
+                        dynamicEntries[key] = entry; continue
+                    }
                     let files = entry.files.map { FixedSkillFile(uri: $0.uri, digest: $0.digest, size: $0.size) }
                     try authority.register(root: entry.uri, files: files, maximumFileBytes: limits.fileBytes, budget: &budget)
                     entries[Data(entry.uri.utf8)] = entry
@@ -210,18 +234,61 @@ public struct SDKFilesystemBackend: FilesystemBackend {
                 skillFiles[Data(uri.utf8)] = entry
                 items.append(.init(kind: .skill, key: uri, displayName: name, summary: summary))
             }
+            let origin = UUID()
+            let fixedKeys = Set(skillFiles.keys)
+            var registry = DynamicSkillRegistry(origin: origin, fixedKeys: fixedKeys)
+            for entry in dynamicEntries.values.sorted(by: { $0.uri.utf8.lexicographicallyPrecedes($1.uri.utf8) }) {
+                // SDK reader proves origin and exact observed membership; the
+                // portable registry owns cross-skill collision and mount budget.
+                var tree = try DynamicSkillDirectory(root: entry.uri, origin: origin, fixedKeys: fixedKeys,
+                    maximumPages: min(128, policy.maximumPages), maximumBytes: min(4_194_304, limits.catalogBytes))
+                let reader = try await skills.openDynamicDirectory(entry, maximumPages: min(128, policy.maximumPages),
+                    maximumBytes: min(4_194_304, limits.catalogBytes))
+                while let page = try await reader.nextPage() {
+                    try budget.charge(try WireCodec.write(page.raw, limits: codecLimits).result.count)
+                    try tree.admit(directory: page.directory, cursor: page.cursor,
+                        children: page.children.map { .init(uri: $0.uri, mimeType: $0.mimeType) }, nextCursor: page.nextCursor)
+                }
+                let permission = try await reader.finish()
+                try registry.register(tree, budget: &budget)
+                for uri in try tree.finish() {
+                    guard permission.permits(uri) else { throw SDKProjectionError.invalidSkillManifest }
+                    let key = Data(uri.utf8), root = uri.utf8.elementsEqual(entry.uri.utf8)
+                    let name = root ? entry.name : nil, summary = root ? entry.description : nil
+                    try budget.charge(name?.utf8.count ?? 0); try budget.charge(summary?.utf8.count ?? 0)
+                    dynamicFiles[key] = permission
+                    items.append(.init(kind: .skill, key: uri, displayName: name, summary: summary))
+                }
+            }
         }
         try Task.checkCancellation()
-        let backend = Self(client: client, resourceKeys: resources, skillFiles: skillFiles,
+        let backend = Self(client: client, resourceKeys: resources, skillFiles: skillFiles, dynamicFiles: dynamicFiles, maximumCacheTTL: options.maximumCacheTTL,
                            allowedTools: tools, limits: limits, representation: options.representation,
                            watchPlan: watchPlan, watch: watchPlan.map { ResourceWatch(plan: $0, representation: options.representation) })
         return Mount(name: name, backend: backend, items: items, allowedTools: tools)
     }
 
     public func readResource(uri: String) async throws -> Data {
+        try await resourceSnapshot(uri).bytes
+    }
+
+    public func readSnapshot(uri: String, kind: CatalogItem.Kind) async throws -> ResourceSnapshot {
+        switch kind {
+        case .resource: return try await resourceSnapshot(uri)
+        case .skill: return ResourceSnapshot(bytes: try await readSkill(uri: uri))
+        case .tool: throw FilesystemError.notTool
+        }
+    }
+
+    private func resourceSnapshot(_ uri: String) async throws -> ResourceSnapshot {
         guard resourceKeys.contains(Data(uri.utf8)) else { throw FilesystemError.denied }
         try Task.checkCancellation()
-        let contents = try await client.readResource(uri)
+        let eligibleAtStart: Bool
+        if maximumCacheTTL != nil, let watch { eligibleAtStart = await watch.permitsCache(uri: uri) }
+        else { eligibleAtStart = false }
+        let result = try await client.readResourceResult(uri)
+        let received = ContinuousClock.now
+        let contents = result.contents
         try Task.checkCancellation()
         if representation == .exactSingle && contents.count != 1 { throw SDKProjectionError.ambiguousResourceContents }
         guard contents.count <= 256 else { throw FilesystemError.limitExceeded }
@@ -235,10 +302,28 @@ public struct SDKFilesystemBackend: FilesystemBackend {
             try ResourceFidelity.admit(requested: uri, allowed: resourceKeys, parts: parts,
                 representation: representation, maximumBytes: limits.fileBytes)
         } catch ResourceFidelityError.ambiguousContents { throw SDKProjectionError.ambiguousResourceContents }
-        if representation == .exactSingle { return parts[0].payload.bytes }
-        // Explicit projection of the SDK's ordered decoded contents. This is
-        // not the raw ReadResourceResult: ttlMs/cacheScope/unknown fields are
-        // unavailable on the current SDK seam (#64/#70). No invented hints.
+        if representation == .exactSingle {
+            var deadline: ContinuousClock.Instant?
+            if eligibleAtStart, let maximumCacheTTL, let watch {
+                // Preserve exact wire integer in the envelope. Conversion for
+                // local policy is bounded; an unrepresentable hint is uncached.
+                let ttl: Duration?
+                do { let ms = try result.ttlMs.integer(as: Int64.self); ttl = ms > 0 ? .milliseconds(min(ms, 30_000)) : nil }
+                catch { ttl = nil }
+                if let lifetime = await watch.lifetime(uri: uri, validatedTTL: ttl, maximumTTL: maximumCacheTTL) {
+                    deadline = received.advanced(by: lifetime)
+                }
+            }
+            try Task.checkCancellation()
+            return ResourceSnapshot(bytes: parts[0].payload.bytes, cacheDeadline: deadline)
+        }
+        if representation == .validatedEnvelope {
+            let encoded = try WireCodec.write(result.raw, limits: client.configuration.limits).result
+            guard encoded.count <= limits.fileBytes else { throw FilesystemError.limitExceeded }
+            try Task.checkCancellation()
+            return ResourceSnapshot(bytes: encoded)
+        }
+        // Preserve the explicitly selected R0 decoded-parts document format.
         let entries = try parts.map { part -> JSON in
             try Task.checkCancellation()
             var fields: [JSONMember] = [.init("uri", value: .string(part.uri))]
@@ -255,12 +340,12 @@ public struct SDKFilesystemBackend: FilesystemBackend {
         let encoded = try WireCodec.write(document, limits: client.configuration.limits).result
         guard encoded.count <= limits.fileBytes else { throw FilesystemError.limitExceeded }
         try Task.checkCancellation()
-        return encoded
+        return ResourceSnapshot(bytes: encoded)
     }
 
     /// One supervised subscription on the same dedicated Client. The caller
     /// owns cancellation, invalidation and retirement on *any* termination.
-    /// No positive TTL is used while the validated read envelope is unavailable.
+    /// Cache admission additionally requires explicit TTL policy and prior full acknowledgement.
     public func monitorResourceChanges(onAcknowledged: @escaping @Sendable () async throws -> Void = {},
                                        onChange: @escaping @Sendable (ResourceChange) async throws -> Void) async throws {
         guard let watchPlan, let watch else { throw FilesystemError.denied }
@@ -302,6 +387,9 @@ public struct SDKFilesystemBackend: FilesystemBackend {
     }
 
     public func readSkill(uri: String) async throws -> Data {
+        if let dynamic = dynamicFiles[Data(uri.utf8)] {
+            return try await SkillsClient(client: client).dynamicFile(uri, of: dynamic, maximumBytes: limits.fileBytes)
+        }
         guard let entry = skillFiles[Data(uri.utf8)] else { throw FilesystemError.denied }
         try Task.checkCancellation()
         let skills = SkillsClient(client: client)

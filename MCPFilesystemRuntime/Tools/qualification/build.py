@@ -40,8 +40,12 @@ LINKS = {
 }
 RUNTIME_NAMES = ['actualSDKHTTPAndDescriptorPath', 'helperRequiredBeforeCredentialOrHandoff',
                  'exchangeFailureLatchesAndNeverReplays', 'ordinaryRequestCancellationDoesNotRetireTransport',
-                 'p03MultipartTemplateHTTPAndDescriptorPath', 'p03CatalogSubscriptionHTTP']
-HTTP_MATRIX_NAMES = ('actualSDKHTTPAndDescriptorPath', 'p03MultipartTemplateHTTPAndDescriptorPath')
+                 'p03MultipartTemplateHTTPAndDescriptorPath', 'p03CatalogSubscriptionHTTP',
+                 'p03DValidatedEnvelopeHTTP', 'p03DCacheSubscriptionHTTP', 'p03DDynamicSkillsHTTP',
+                 'p03DExactEnvelopePublicAPI', 'p03DLegacyZeroTTLPublicAPI', 'p03DInvalidEnvelopeNeverReturnsOrRetries',
+                 'p03DDynamicDirectoryRejectsHostilePages', 'p03DDynamicAuthorityCannotCrossClientOrReturnWrongFrontmatter']
+HTTP_MATRIX_NAMES = ('actualSDKHTTPAndDescriptorPath', 'p03MultipartTemplateHTTPAndDescriptorPath',
+                     'p03DValidatedEnvelopeHTTP', 'p03DDynamicSkillsHTTP')
 SUPPORT = P('Tools/Qualification/RemoteLinux/qualification_support.py')
 SUPPORT_BLOB = '21ae112630b5e62d041b0c65a3f556742c32d3fb'
 ROOT_LOCK_BLOB = '6493e53772128b4e70ef0c68c55184cd497bde45'
@@ -97,10 +101,10 @@ def load_candidate(path):
         req(isinstance(row, dict) and set(row) == {'functions', 'cases'} and
             type(row['functions']) is int and type(row['cases']) is int and
             1 <= row['functions'] <= row['cases'] <= 100_000, 'candidate test count: ' + name)
-    req(tests['host'] == {'functions': 60, 'cases': 135} and
+    req(tests['host'] == {'functions': 63, 'cases': 149} and
         tests['broker'] == {'functions': 10, 'cases': 25} and
-        tests['runtime'] == {'functions': 6, 'cases': 8} and
-        tests['filesystem'] == {'functions': 51, 'cases': 87} and
+        tests['runtime'] == {'functions': 14, 'cases': 18} and
+        tests['filesystem'] == {'functions': 55, 'cases': 92} and
         tests['linux'] == {'functions': 32, 'cases': 32}, 'fixed suite counts changed')
     return candidate
 
@@ -328,6 +332,27 @@ def audit_graph(src, run, command, label, expected):
     return {'checkouts': records, 'workspace': state, 'lock': native, 'graph': graph}
 
 
+def canonical_graph(node):
+    # Only traits on actual graph nodes are unordered. Preserve every other
+    # field and the ordered dependency edge structure. No dropped duplicates.
+    req(type(node) is dict and type(node.get('identity')) is str and
+        type(node.get('dependencies')) is list, 'graph node shape')
+    result = dict(node)
+    if 'traits' in node:
+        traits = node['traits']
+        req(type(traits) is list and all(type(t) is str for t in traits) and
+            len(traits) == len(set(traits)), 'invalid/duplicate graph traits')
+        result['traits'] = sorted(traits)
+    result['dependencies'] = [canonical_graph(child) for child in node['dependencies']]
+    return result
+
+
+def same_dependency_state(before, after):
+    req(set(before) == set(after) == {'graph','lock','workspace','checkouts'}, 'dependency receipt shape')
+    req(all(before[k] == after[k] for k in ('lock','workspace','checkouts')), 'lock, workspace or checkout drift')
+    req(canonical_graph(before['graph']) == canonical_graph(after['graph']), 'semantic dependency graph drift')
+
+
 def test_receipt(output, expected, names=()):
     summaries = re.findall(r'Test run with (\d+) tests? in \d+ suites? passed', output)
     req(summaries == [str(expected['functions'])], 'unexpected Swift Testing summary')
@@ -391,6 +416,7 @@ def build(args, run, candidate):
                 host_bin = bin_path(command, 'host-bin-path-' + config, src / H,
                                     run / 'host-scratch', config) / 'swift-mcpfs'
                 cli_artifacts['portable-' + config] = binary_record(host_bin, run / 'host-scratch')
+                write(run / 'evidence' / ('artifact-portable-' + config + '.json'), cli_artifacts['portable-' + config])
                 for script, marker in [('check-cli.sh', 'P01A_CLI_PASS: 6 cases; configuration only, runtime NOT_RUN'),
                     ('check-doctor.sh', 'P01B1_DOCTOR_PASS: 6 cases; OS preflight only, runtime NOT_RUN'),
                     ('check-command-surface.sh', 'P02_COMMAND_SURFACE_PASS profile=portable cases=15; no transport/mount')]:
@@ -431,6 +457,7 @@ def build(args, run, candidate):
         native_bin = bin_path(command, 'native-bin-path-' + config, package, scratch, config,
                              native=True) / 'swift-mcpfs-native'
         cli_artifacts['native-' + config] = binary_record(native_bin, scratch)
+        write(run / 'evidence' / ('artifact-native-' + config + '.json'), cli_artifacts['native-' + config])
         output = command('native-command-surface-' + config,
                          ['bash', src / H / 'Tools/check-command-surface.sh', native_bin, 'native'], timeout=120)
         req(output.splitlines().count('P02_COMMAND_SURFACE_PASS profile=native cases=15; no transport/mount') == 1,
@@ -445,13 +472,16 @@ def build(args, run, candidate):
     artifacts = {}
     for name in ('swift-mcpfs-native', 'mcpfs-runtime-http-fixture'):
         artifacts[name] = binary_record(release_dir / name, scratch)
+        write(run / 'evidence' / ('artifact-' + name + '.json'), artifacts[name])
         dependencies = command('ldd-' + name, ['ldd', release_dir / name])
         req('not found' not in dependencies, 'unresolved shared libraries')
     after = audit_graph(src, run, command, 'after', expected)
-    req(before == after, 'dependency graph, lock, workspace or checkout drift')
+    same_dependency_state(before, after)
+    write(run / 'evidence' / 'graph-comparison.json', {'semanticMatch': True, 'rawGraphMatch': before['graph'] == after['graph'], 'normalization': 'graph-node trait ordering only'})
     verify_source(src, rows, True)
     req(expected_source(repo, candidate) == rows, 'original checkout drift')
-    for record in cli_artifacts.values():
+    req(artifacts['swift-mcpfs-native'] == cli_artifacts['native-release'], 'release executable changed after qualification')
+    for record in [*cli_artifacts.values(), *artifacts.values()]:
         req(sha(P(record['path'])) == record['sha256'], 'CLI binary drift')
     write(run / 'evidence' / 'cli-artifacts.json', cli_artifacts)
     write(run / 'evidence' / 'q1-receipt.json', {
@@ -459,7 +489,7 @@ def build(args, run, candidate):
         'pinCount': 27, 'artifacts': artifacts, 'host': load(run / 'evidence' / 'host.json'),
         'tests': suites, 'physical': 'NOT_RUN',
     })
-    print('P03_Q1_PASS_SCOPED; PHYSICAL_NOT_RUN', flush=True)
+    print('P03D_Q1_PASS_SCOPED; PHYSICAL_NOT_RUN', flush=True)
 
 
 def verify_manifest(evidence):
@@ -477,7 +507,7 @@ def verify_manifest(evidence):
     req(paths == actual, 'evidence inventory mismatch')
 
 
-def pack(run, phase, status, candidate, archive_prefix='MCPFS-P03'):
+def pack(run, phase, status, candidate, archive_prefix='MCPFS-P03D'):
     evidence = run / 'evidence'
     write(evidence / 'disposition.json', {'phase': phase, 'status': status,
           'head': candidate['head'], 'tree': candidate['tree']})
@@ -520,10 +550,10 @@ def selftest():
                                          else '() passed') for name in RUNTIME_NAMES)
     runtime += ''.join('\nTest case passing 1 argument mode → .' + mode + ' to ' + name + '(mode:) started.'
                        for name in HTTP_MATRIX_NAMES for mode in ('json', 'sse'))
-    runtime += '\nTest run with 6 tests in 1 suite passed'
-    test_receipt(runtime, {'functions': 6, 'cases': 8}, RUNTIME_NAMES)
+    runtime += '\nTest run with 14 tests in 1 suite passed'
+    test_receipt(runtime, {'functions': 14, 'cases': 18}, RUNTIME_NAMES)
     rejects(lambda: test_receipt(runtime.replace('mode → .sse to p03MultipartTemplateHTTPAndDescriptorPath',
-        'mode → .wrong to p03MultipartTemplateHTTPAndDescriptorPath'), {'functions': 6, 'cases': 8}, RUNTIME_NAMES))
+        'mode → .wrong to p03MultipartTemplateHTTPAndDescriptorPath'), {'functions': 14, 'cases': 18}, RUNTIME_NAMES))
     with tempfile.TemporaryDirectory(prefix='mcpfs-build-selftest-') as name:
         root = P(name)
         source = root / 'source'
@@ -550,9 +580,9 @@ def selftest():
         rejects(lambda: verify_manifest(evidence))
         candidate = {'schemaVersion': 1, 'head': '1' * 40, 'tree': '2' * 40, 'parent': '3' * 40,
             'rootLockBlob': ROOT_LOCK_BLOB, 'sourceCount': 999, 'tests': {
-                'host': {'functions': 60, 'cases': 135}, 'broker': {'functions': 10, 'cases': 25},
-                'linux': {'functions': 32, 'cases': 32}, 'filesystem': {'functions': 51, 'cases': 87},
-                'runtime': {'functions': 6, 'cases': 8}}}
+                'host': {'functions': 63, 'cases': 149}, 'broker': {'functions': 10, 'cases': 25},
+                'linux': {'functions': 32, 'cases': 32}, 'filesystem': {'functions': 55, 'cases': 92},
+                'runtime': {'functions': 14, 'cases': 18}}}
         manifest = root / 'candidate.json'
         write(manifest, candidate)
         load_candidate(manifest)
@@ -562,7 +592,15 @@ def selftest():
         del candidate['tests']['runtime']
         write(manifest, candidate)
         rejects(lambda: load_candidate(manifest))
-    print('P03_BUILD_SELFTEST_PASS (synthetic only)')
+    node = {'identity':'root','dependencies':[{'identity':'hummingbird','version':'2.29.0','traits':['B','A'],'dependencies':[]}]}
+    rev = {'identity':'root','dependencies':[{'identity':'hummingbird','version':'2.29.0','traits':['A','B'],'dependencies':[]}]}
+    req(canonical_graph(node)==canonical_graph(rev), 'trait order control')
+    for bad in (['A','A'], ['A','C'], 'AB'):
+        other = {'identity':'root','dependencies':[{'identity':'hummingbird','version':'2.29.0','traits':bad,'dependencies':[]}]}
+        rejects(lambda: req(canonical_graph(node)==canonical_graph(other), 'trait membership'))
+    reordered = {'identity':'root','dependencies':[{'identity':'other','dependencies':[]}, *node['dependencies']]}
+    rejects(lambda: req(canonical_graph(node)==canonical_graph(reordered), 'edge identity'))
+    print('P03D_BUILD_SELFTEST_PASS (synthetic only)')
 
 
 def main():
@@ -585,11 +623,11 @@ def main():
     if args.mode == 'preflight':
         expected_source(args.checkout, candidate)
         print(json.dumps(host(parent), indent=2))
-        print('P03_Q1_PREFLIGHT_ONLY; NO_BUILD; PHYSICAL_NOT_RUN')
+        print('P03D_Q1_PREFLIGHT_ONLY; NO_BUILD; PHYSICAL_NOT_RUN')
         return 0
     req(args.host_window_confirmed and args.physical_storage_confirmed and args.graph_window_confirmed,
         'explicit host, storage and graph window confirmation required')
-    run = P(tempfile.mkdtemp(prefix='P03-Q1-', dir=parent))
+    run = P(tempfile.mkdtemp(prefix='P03D-Q1-', dir=parent))
     (run / 'evidence').mkdir(mode=0o700)
     print('RUN=' + str(run), flush=True)
     status = 'HOLD'

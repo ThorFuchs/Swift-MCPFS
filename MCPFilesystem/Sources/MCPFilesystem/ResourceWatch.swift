@@ -69,7 +69,7 @@ public actor ResourceWatch {
         guard plan.contains(uri) else { state = .ended; throw ResourceFidelityError.unexpectedEvent }
         // Documents can depend on multiple returned URIs. Invalidate all rather
         // than assume only the requested URI participates in the snapshot.
-        return representation == .orderedContents ? .invalidateAll : .updated(uri)
+        return representation != .exactSingle ? .invalidateAll : .updated(uri)
     }
     public func catalogChanged() throws -> ResourceChange {
         guard state == .live, plan.catalogChanges else { state = .ended; throw ResourceFidelityError.unexpectedEvent }
@@ -80,8 +80,13 @@ public actor ResourceWatch {
     /// the SDK owner. No cross-mount reuse even for a wire "public" hint.
     /// Multi-part documents are deliberately uncached until dependency tracking
     /// and complete envelope semantics are admitted.
+    /// Capture before the provider exchange, not only after it completes. A
+    /// read started before acknowledgement cannot become cacheable later.
+    public func permitsCache(uri: String) -> Bool {
+        state == .live && representation == .exactSingle && plan.contains(uri)
+    }
     public func lifetime(uri: String, validatedTTL: Duration?, maximumTTL: Duration) -> Duration? {
-        guard state == .live, representation == .exactSingle, plan.contains(uri),
+        guard permitsCache(uri: uri),
               let ttl = validatedTTL, ttl > .zero, maximumTTL > .zero else { return nil }
         return min(ttl, maximumTTL, .seconds(30))
     }

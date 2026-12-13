@@ -34,7 +34,11 @@ public struct DynamicSkillDirectory: Sendable {
         let dir = Data(root.utf8.dropLast(9))
         var prefix = dir; prefix.append(47)
         guard dir.count > 8, !fixedKeys.contains(where: { $0 == dir || $0.starts(with: prefix) }),
-              dir.count <= maximumBytes else {
+              !fixedKeys.contains(where: { key in
+                  guard key.suffix(9).elementsEqual("/SKILL.md".utf8) else { return false }
+                  var enclosing = Data(key.dropLast(9)); enclosing.append(47)
+                  return dir.starts(with: enclosing)
+              }), dir.count <= maximumBytes else {
             throw ResourceFidelityError.conflictingSkillAuthority
         }
         self.root = root; self.origin = origin; self.directory = dir; self.pending = [dir]; self.seen = [dir]

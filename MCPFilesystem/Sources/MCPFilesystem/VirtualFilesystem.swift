@@ -305,7 +305,8 @@ public actor VirtualFilesystem {
                 guard result.bytes.count <= limits.fileBytes else { throw FilesystemError.limitExceeded }
                 bytes = result.bytes.withUnsafeBytes { Data($0) }
                 if let ticket {
-                    resourceCache?.finish(cacheKey, ticket: ticket, bytes: bytes, lifetime: result.cacheLifetime, now: .now)
+                    let now = ContinuousClock.now
+                    resourceCache?.finish(cacheKey, ticket: ticket, bytes: bytes, lifetime: result.remainingLifetime(at: now), now: now)
                 }
             }
         } else { bytes = node.metadata }

@@ -34,6 +34,7 @@ let package = Package(
             .product(name: "MCPFilesystemMountBroker", package: "MCPFilesystemMountBroker")]),
         // Qualification-only local server, not a shipping executable.
         .executableTarget(name: "MCPFSRuntimeHTTPFixture", dependencies: [
+            .product(name: "MCPSkills", package: "Swift-MCP-SDK"),
             .product(name: "MCPServer", package: "Swift-MCP-SDK"),
             .product(name: "MCPProtocol", package: "Swift-MCP-SDK"),
             .product(name: "MCPHTTP", package: "Swift-MCP-SDK"),
@@ -42,6 +43,8 @@ let package = Package(
             "MCPFilesystemRuntime",
             .product(name: "MCPFilesystemSDK", package: "MCPFilesystemSDK"),
             .product(name: "MCPHTTPClient", package: "Swift-MCP-SDK"),
+            .product(name: "MCPSkills", package: "Swift-MCP-SDK"),
+            .product(name: "MCPSkillsClient", package: "Swift-MCP-SDK"),
             .product(name: "AsyncHTTPClient", package: "async-http-client"),
             .product(name: "MCPFilesystemHost", package: "MCPFilesystemHost"),
             .product(name: "MCPFilesystem", package: "MCPFilesystem"),

@@ -19,8 +19,18 @@ public struct ResourceSnapshot: Sendable {
     public let bytes: Data
     /// Nil or nonpositive means no cache admission. No implicit default TTL.
     public let cacheLifetime: Duration?
-    public init(bytes: Data, cacheLifetime: Duration? = nil) {
-        self.bytes = bytes; self.cacheLifetime = cacheLifetime
+    /// Optional absolute freshness deadline from the backend receipt boundary.
+    public let cacheDeadline: ContinuousClock.Instant?
+    public init(bytes: Data, cacheLifetime: Duration? = nil, cacheDeadline: ContinuousClock.Instant? = nil) {
+        self.bytes = bytes; self.cacheLifetime = cacheLifetime; self.cacheDeadline = cacheDeadline
+    }
+    public func remainingLifetime(at now: ContinuousClock.Instant) -> Duration? {
+        if let deadline = cacheDeadline {
+            let remaining = now.duration(to: deadline)
+            guard remaining > .zero else { return nil }
+            return cacheLifetime.map { min($0, remaining) } ?? remaining
+        }
+        return cacheLifetime
     }
 }
 

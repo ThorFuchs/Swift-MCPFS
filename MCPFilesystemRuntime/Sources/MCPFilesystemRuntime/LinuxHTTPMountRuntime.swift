@@ -51,13 +51,38 @@ private actor ResourceWatchBindings {
         guard let (backend, fs) = entries[name] else { throw RuntimeBindingError.inconsistentPlan }
         // Invalidate before returning from the SDK callback. Stream termination
         // or error retires the whole generation through the outer supervisor.
-        try await backend.monitorResourceChanges { change in
-            switch change {
-            case .updated(let uri): try await fs.invalidate(mount: name, uri: uri)
-            case .invalidateAll, .catalogChanged: try await fs.invalidate(mount: name)
+        do {
+            try await backend.monitorResourceChanges { change in
+                switch change {
+                case .updated(let uri): try await fs.invalidate(mount: name, uri: uri)
+                case .invalidateAll: try await fs.invalidate(mount: name)
+                case .catalogChanged: await fs.shutdown()
+                }
             }
+        } catch {
+            // No ready or pending cache survives a lost notification authority.
+            // The outer supervisor still owns transport close, joins and unmount.
+            await fs.shutdown()
+            throw error
         }
     }
+}
+
+private func cliOptions(_ plan: MountPlan) throws -> [String: SDKResourceOptions] {
+    var result: [String: SDKResourceOptions] = [:]
+    for server in plan.servers where !server.resourceFeatures.isDefault {
+        let f = server.resourceFeatures
+        let representation: ResourceRepresentation = switch f.representation {
+        case .exactSingle: .exactSingle
+        case .orderedContents: .orderedContents
+        case .validatedEnvelope: .validatedEnvelope
+        }
+        let grants = try f.bindings.map { try ConcreteResourceGrant(template: $0.template, arguments: [$0.variable: $0.value], uri: $0.uri) }
+        result[server.name] = .init(representation: representation, concreteResources: grants,
+            watchURIs: f.watchURIs, watchCatalogChanges: f.watchCatalog,
+            maximumCacheTTL: f.cacheMilliseconds.map { .milliseconds($0) }, dynamicSkills: f.dynamicSkills)
+    }
+    return result
 }
 
 /// Experimental binding against the public SDK and existing FUSE driver.
@@ -91,10 +116,15 @@ public enum LinuxHTTPMountRuntime {
         guard toolScripts != nil || !plan.servers.contains(where: \.executableTools) else {
             throw RuntimeBindingError.toolHelperNotAdmitted
         }
-        guard Set(resourceOptions.keys).isSubset(of: Set(plan.servers.map(\.name))),
-              plan.servers.allSatisfy({ $0.resources || resourceOptions[$0.name]?.isDefault != false }) else {
-            throw RuntimeBindingError.inconsistentPlan
-        }
+        let parsedOptions = try cliOptions(plan)
+        guard Set(parsedOptions.keys).isDisjoint(with: Set(resourceOptions.keys)) else { throw RuntimeBindingError.inconsistentPlan }
+        let effectiveOptions = parsedOptions.merging(resourceOptions) { first, _ in first }
+        guard Set(effectiveOptions.keys).isSubset(of: Set(plan.servers.map(\.name))),
+              plan.servers.allSatisfy({ server in
+                  let options = effectiveOptions[server.name] ?? .init()
+                  return (server.resources || options.resourceDefaults) && (server.skills || !options.dynamicSkills)
+              }) else { throw RuntimeBindingError.inconsistentPlan }
+        for options in effectiveOptions.values { try options.validate() }
         let watches = ResourceWatchBindings()
         let admitted = try HTTPRuntimeAdmission.admit(plan, credential: credential)
         // Per-server catalog limits plus the existing global VFS/view limits.
@@ -111,7 +141,7 @@ public enum LinuxHTTPMountRuntime {
                 maximumMessageBytes: limits.toolBytes, timeout: .seconds(10),
                 headers: { server.authorizationHeaders() })
             let client = Client(transport: RetiringHTTPTransport(base: transport, terminal: terminal))
-            let options = resourceOptions[server.name] ?? .init()
+            let options = effectiveOptions[server.name] ?? .init()
             let policy = SDKProjectionPolicy(resources: server.resources, tools: server.tools, skills: server.skills,
                 allowedTools: server.executableTools ? server.allowedTools : [], maximumPages: 128, resourceOptions: options)
             let monitors: [@Sendable () async throws -> Void] = options.watchesResources ? [
@@ -124,7 +154,8 @@ public enum LinuxHTTPMountRuntime {
                 try await owner.shutdown()
             })
         }, prepare: { completePlan, projections in
-            let fs = try VirtualFilesystem(mounts: projections, limits: limits, layout: .merged, hashing: .sdkSHA256)
+            let cache = effectiveOptions.values.contains(where: { $0.maximumCacheTTL != nil }) ? try FilesystemCachePolicy() : nil
+            let fs = try VirtualFilesystem(mounts: projections, limits: limits, layout: .merged, cache: cache, hashing: .sdkSHA256)
             let view: LinuxFilesystemView
             do {
                 view = try await LinuxFilesystemView.create(vfs: fs, uid: uid, gid: gid,
@@ -136,7 +167,7 @@ public enum LinuxHTTPMountRuntime {
             }
             let handoff: LinuxMountHandoff
             do {
-                try await watches.bind(fs: fs, projections: projections, options: resourceOptions)
+                try await watches.bind(fs: fs, projections: projections, options: effectiveOptions)
                 try Task.checkCancellation()
                 handoff = try await mountOwner(completePlan)
             } catch {

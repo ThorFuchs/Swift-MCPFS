@@ -6,6 +6,8 @@ import Foundation
 public enum ResourceRepresentation: Sendable, Equatable {
     case exactSingle
     case orderedContents
+    /// Exact validated semantic ReadResourceResult, not decoded-part projection.
+    case validatedEnvelope
 }
 
 /// These are the typed, already-decoded contents, not a raw protocol envelope.

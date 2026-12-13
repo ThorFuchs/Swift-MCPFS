@@ -11,6 +11,8 @@ import MCPFilesystem
 import MCPFilesystemHost
 import MCPFilesystemLinux
 import MCPFilesystemSDK
+import MCPSkills
+import MCPSkillsClient
 import MCPHTTPClient
 import AsyncHTTPClient
 @testable import MCPFilesystemRuntime
@@ -22,6 +24,7 @@ private enum WitnessFailure: Error { case socket, reply, deadline, missingReceip
 private actor Witness {
     var reads = 0, calls = 0, handoffs = 0, finalizes = 0
     func read() { reads += 1 }
+    func nextReadVersion() -> Int { reads += 1; return reads }
     func call() { calls += 1 }
     func handoff() { handoffs += 1 }
     func finalize() { finalizes += 1 }
@@ -35,8 +38,13 @@ private actor WatchJournal {
     func append(_ change: ResourceChange) { changes.append(change) }
     func events() -> [ResourceChange] { changes }
 }
-private func makeServer(_ witness: Witness, p03: Bool = false) async throws -> Server {
+private let dSkillMarkdown = "---\nname: dynamic\ndescription: Dynamic fixture\n---\nDynamic data.\n"
+private func makeServer(_ witness: Witness, p03: Bool = false, dCache: Bool = false, dSkill: Bool = false) async throws -> Server {
     let resource = ResourceProvider(definition: try json(#"{"uri":"resource://demo/text","name":"text","mimeType":"text/plain"}"#)) { _, _ in
+        if dCache {
+            let version = await witness.nextReadVersion()
+            return try json("{\"resultType\":\"complete\",\"contents\":[{\"uri\":\"resource://demo/text\",\"text\":\"version \(version)\"}]}")
+        }
         await witness.read()
         if p03 {
             return try json(#"{"resultType":"complete","contents":[{"uri":"resource://demo/text","mimeType":"text/plain","text":"first"},{"uri":"resource://demo/binary","mimeType":"application/octet-stream","blob":"AP8q"},{"uri":"resource://demo/text","text":"last"}]}"#)
@@ -56,15 +64,25 @@ private func makeServer(_ witness: Witness, p03: Bool = false) async throws -> S
         await witness.call()
         return try json(#"{"resultType":"complete","content":[{"type":"text","text":"ran"}]}"#)
     }
+    var skillResources: [ResourceProvider] = [], extensions: [ExtensionRegistration] = []
+    if dSkill {
+        let catalog = try SkillCatalog([SkillSource(path: "dynamic", files: [
+            SkillFile(path: "SKILL.md", text: dSkillMarkdown),
+            SkillFile(path: "references/data.bin", contents: [0,255,42])], dynamicManifest: true)],
+            configuration: SkillCatalogConfiguration(pageSize: 1))
+        skillResources = try catalog.resources(); extensions = [try catalog.registration()]
+    }
     return try await Server.make(info: json(#"{"name":"runtime-binding","version":"1"}"#),
-        catalog: ServerCatalog(tools: [tool], resources: p03 ? [resource, binary] : [resource],
-                               templates: p03 ? [template] : [], listChanged: p03 ? [.listResources] : []),
+        catalog: ServerCatalog(tools: [tool], resources: (p03 ? [resource, binary] : [resource]) + skillResources,
+                               templates: p03 ? [template] : [], extensions: extensions,
+                               cache: dCache ? CacheHints(ttlMilliseconds: 30_000) : nil,
+                               listChanged: p03 ? [.listResources] : [], resourceSubscriptions: dCache),
         cursors: CursorProtector(keys: [.init(identifier: ScalarText("runtime"), material: Data(repeating: 7, count: 32))],
                                  active: ScalarText("runtime"), clock: { 1000 }))
 }
-private func withHTTP(_ witness: Witness, mode: HTTPTransport.ResponseMode, p03: Bool = false,
+private func withHTTP(_ witness: Witness, mode: HTTPTransport.ResponseMode, p03: Bool = false, dCache: Bool = false, dSkill: Bool = false,
                       _ body: @escaping @Sendable (String, Server, VerifiedPrincipal) async throws -> Void) async throws {
-    let server = try await makeServer(witness, p03: p03)
+    let server = try await makeServer(witness, p03: p03, dCache: dCache, dSkill: dSkill)
     let principal = VerifiedPrincipal(subject: ScalarText("runtime"), issuer: ScalarText("development"),
                                       resource: ScalarText("loopback"), scopes: [])
     let transport = try HTTPTransport(server: server, configuration: .init(
@@ -281,6 +299,124 @@ private func exercise(_ fd: Int32, witness: Witness, p03: Bool = false) async th
             } catch {
                 try await owner.shutdown(); throw error
             }
+            try await owner.shutdown()
+        }
+    }
+
+    @Test(arguments: [HTTPTransport.ResponseMode.json, .sse])
+    func p03DValidatedEnvelopeHTTP(mode: HTTPTransport.ResponseMode) async throws {
+        let witness = Witness()
+        try await withHTTP(witness, mode: mode, p03: true) { endpoint, _, _ in
+            let owner = HTTPClient(configuration: .init(redirectConfiguration: .disallow, proxy: nil))
+            do {
+                let client = Client(transport: HTTPClientTransport(endpoint: try #require(URL(string: endpoint)), client: owner))
+                let grant = try ConcreteResourceGrant(template: "resource://demo/items/{id}", arguments: ["id":"a b"], uri: "resource://demo/items/a%20b")
+                let mount = try await SDKFilesystemBackend.discover(name: "demo", client: client,
+                    policy: .init(resources: true, resourceOptions: .init(representation: .validatedEnvelope, concreteResources: [grant])))
+                #expect(await witness.counts() == [0,0,0,0])
+                let raw = try WireCodec.parse(Array(await mount.backend.readResource(uri: "resource://demo/text")), limits: .balanced).result
+                #expect(raw.objectValue?["resultType"]?.stringValue == "complete")
+                #expect(raw.objectValue?["cacheScope"]?.stringValue == "private")
+                #expect(try raw.objectValue?["ttlMs"]?.numberValue?.integer(as: Int64.self) == 0)
+                let parts = try #require(raw.objectValue?["contents"]?.arrayValue)
+                try #require(parts.count == 3)
+                #expect(parts[0].objectValue?["text"]?.stringValue == "first")
+                #expect(parts[1].objectValue?["blob"]?.stringValue == "AP8q")
+                #expect(parts[2].objectValue?["text"]?.stringValue == "last")
+                #expect(raw.objectValue?["_meta"] != nil)
+                let concrete = try WireCodec.parse(Array(await mount.backend.readResource(uri: grant.uri)), limits: .balanced).result
+                #expect(concrete.objectValue?["contents"]?.arrayValue?.first?.objectValue?["text"]?.stringValue == "concrete")
+                await #expect(throws: FilesystemError.denied) { try await mount.backend.readResource(uri: "resource://demo/items/ungranted") }
+                #expect(await witness.counts() == [2,0,0,0])
+            } catch { try await owner.shutdown(); throw error }
+            try await owner.shutdown()
+        }
+    }
+
+    @Test func p03DCacheSubscriptionHTTP() async throws {
+        let witness = Witness(), uri = "resource://demo/text"
+        try await withHTTP(witness, mode: .sse, dCache: true) { endpoint, server, principal in
+            let owner = HTTPClient(configuration: .init(redirectConfiguration: .disallow, proxy: nil))
+            do {
+                let client = Client(transport: HTTPClientTransport(endpoint: try #require(URL(string: endpoint)), client: owner, timeout: .seconds(10)))
+                let mount = try await SDKFilesystemBackend.discover(name: "demo", client: client,
+                    policy: .init(resources: true, resourceOptions: .init(watchURIs: [uri], maximumCacheTTL: .seconds(30))))
+                let fs = try VirtualFilesystem(mounts: [mount], layout: .hierarchical, cache: FilesystemCachePolicy())
+                let path = "/demo/resources/resource/demo/text"
+                let backend = try #require(mount.backend as? SDKFilesystemBackend), journal = WatchJournal()
+                // A read before ACK must never seed a later cache hit.
+                let pre = try await fs.open(path)
+                #expect(try await fs.read(pre, offset: 0, count: 100) == Data("version 1".utf8))
+                try await fs.release(pre)
+                try await withThrowingTaskGroup(of: Void.self) { group in
+                    group.addTask {
+                        do {
+                            try await backend.monitorResourceChanges(onAcknowledged: { await journal.ack() }) { change in
+                                if case .updated(let key) = change { try await fs.invalidate(mount: "demo", uri: key) }
+                                else { throw WitnessFailure.reply }
+                                await journal.append(change)
+                            }
+                            throw WitnessFailure.reply
+                        } catch { if !Task.isCancelled { throw error } }
+                    }
+                    defer { group.cancelAll() }
+                    let end = ContinuousClock.now.advanced(by: .seconds(5))
+                    while !(await journal.isAcknowledged()) {
+                        guard ContinuousClock.now < end else { throw WitnessFailure.deadline }
+                        try await Task.sleep(for: .milliseconds(5))
+                    }
+                    let first = try await fs.open(path), second = try await fs.open(path)
+                    #expect(try await fs.read(first, offset: 0, count: 100) == Data("version 2".utf8))
+                    #expect(try await fs.read(second, offset: 0, count: 100) == Data("version 2".utf8))
+                    #expect(await witness.counts() == [2,0,0,0])
+                    try await server.publish(.resourceUpdated(ScalarText(uri)), audience: .principal(principal))
+                    let updateEnd = ContinuousClock.now.advanced(by: .seconds(5))
+                    while await journal.events().isEmpty {
+                        guard ContinuousClock.now < updateEnd else { throw WitnessFailure.deadline }
+                        try await Task.sleep(for: .milliseconds(5))
+                    }
+                    #expect(await journal.events() == [.updated(uri)])
+                    let fresh = try await fs.open(path)
+                    #expect(try await fs.read(fresh, offset: 0, count: 100) == Data("version 3".utf8))
+                    #expect(try await fs.read(first, offset: 0, count: 100) == Data("version 2".utf8))
+                    #expect(await witness.counts() == [3,0,0,0])
+                    try await fs.release(first); try await fs.release(second); try await fs.release(fresh)
+                    group.cancelAll(); try await group.waitForAll()
+                }
+                await fs.shutdown()
+            } catch { try await owner.shutdown(); throw error }
+            try await owner.shutdown()
+        }
+    }
+
+    @Test(arguments: [HTTPTransport.ResponseMode.json, .sse])
+    func p03DDynamicSkillsHTTP(mode: HTTPTransport.ResponseMode) async throws {
+        let witness = Witness()
+        try await withHTTP(witness, mode: mode, dSkill: true) { endpoint, _, _ in
+            let owner = HTTPClient(configuration: .init(redirectConfiguration: .disallow, proxy: nil))
+            do {
+                let client = Client(transport: HTTPClientTransport(endpoint: try #require(URL(string: endpoint)), client: owner))
+                let discovered = try await client.discover()
+                #expect(SkillsClient.isSupported(by: discovered))
+                // The old fixed-only client rejects rather than accepting empty manifests.
+                await #expect(throws: ClientError.self) { _ = try await SkillsClient(client: client).list() }
+                let mount = try await SDKFilesystemBackend.discover(name: "demo", client: client,
+                    policy: .init(skills: true, resourceOptions: .init(dynamicSkills: true)))
+                let fs = try VirtualFilesystem(mounts: [mount], layout: .hierarchical)
+                let root = "/demo/skills/dynamic/SKILL.md", file = "/demo/skills/dynamic/references/data.bin"
+                #expect(try await fs.lookup(root).kind == .skill)
+                #expect(try await fs.lookup(file).kind == .skill)
+                let handle = try await fs.open(root)
+                #expect(try await fs.read(handle, offset: 0, count: 4096) == Data(dSkillMarkdown.utf8))
+                try await fs.release(handle)
+                let support = try await fs.open(file)
+                #expect(try await fs.read(support, offset: 0, count: 4096) == Data([0,255,42]))
+                try await fs.release(support)
+                await #expect(throws: FilesystemError.denied) { try await mount.backend.readResource(uri: "skill://dynamic/SKILL.md") }
+                await #expect(throws: FilesystemError.denied) { try await mount.backend.readSkill(uri: "skill://dynamic/unlisted.bin") }
+                #expect(await witness.counts() == [0,0,0,0])
+                await fs.shutdown()
+            } catch { try await owner.shutdown(); throw error }
             try await owner.shutdown()
         }
     }

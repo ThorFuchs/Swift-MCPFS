@@ -117,6 +117,11 @@ public enum CommandSurface {
         Options (per server): --resources --skills --tools --execute-tools
           --allow-tool NAME (repeatable; requires --tools and --execute-tools)
           --bearer-token-env NAME (HTTPS only; never read by check or doctor)
+          --resource-contents | --resource-envelope (requires --resources)
+          --bind-template TEMPLATE CONCRETE_URI VARIABLE VALUE (repeatable; one segment variable)
+          --watch-resource URI (repeatable) --watch-catalog (requires --resources)
+          --cache-ms 1...30000 (raw singleton only; requires watched URI and accepted subscription)
+          --dynamic-skills (requires --skills; explicit unverified-digest dynamic mode)
         """
         switch topic {
         case .check:
