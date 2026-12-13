@@ -6,6 +6,8 @@ Dieses Paket qualifiziert den **exakten Kandidaten aus `candidate.json`** auf de
 
 Die Arbeitsrichtung und Grenzen stehen in [Issue #86](https://github.com/ThorFuchs/Swift-MCP-SDK/issues/86); die Vorarbeiten sind [P02-A #92](https://github.com/ThorFuchs/Swift-MCP-SDK/pull/92) und [Q3-B #93](https://github.com/ThorFuchs/Swift-MCP-SDK/pull/93). Der Branchname allein ist kein Qualifikationsnachweis: Commit, Tree, Parent, Dateiinventar und Testzahlen werden aus `candidate.json` geprüft. Der endgültige Commit wird deshalb hier nicht vorweggenommen.
 
+Das Paket enthält den neuen Quellstand als **`source.bundle`**. Es benötigt den bereits veröffentlichten P02-A-Vorgänger `6d364ef4445fb63f1615e5049ab581e2909336ae`. Der folgende Ablauf klont diesen vorhandenen Branch und importiert den neuen Kandidaten aus dem geprüften lokalen Bundle. Ein vorheriger Push des Kandidaten ist damit keine Voraussetzung für diesen Lauf.
+
 ## 1. Umgebung und Umfang
 
 Alle folgenden Linux-Befehle laufen als Benutzer `ubuntu` in `swift-ci-linux`, erreicht beispielsweise über `ssh studio` und anschließend `multipass shell swift-ci-linux`.
@@ -89,7 +91,7 @@ docker ps
 
 Das Build-Zeitfenster muss frei sein. Die drei folgenden Flags bestätigen das geprüfte Host-Zeitfenster, den tatsächlichen Speicherstand und das erlaubte Netzwerkfenster für den unveränderten Dependency-Graphen.
 
-Der nächste Block erstellt einen neuen Checkout, löst den endgültigen Commit ausschließlich aus `candidate.json` auf und startet den Build. Er verändert die vorhandenen P01-Run- und Stage-Verzeichnisse nicht.
+Der nächste Block erstellt einen neuen Checkout des vorhandenen P02-A-Branches, verifiziert und importiert das Bundle, löst den endgültigen Commit ausschließlich aus `candidate.json` auf und startet den Build. Er verändert die vorhandenen P01-Run- und Stage-Verzeichnisse nicht.
 
 ```bash
 (
@@ -104,9 +106,12 @@ Der nächste Block erstellt einen neuen Checkout, löst den endgültigen Commit 
 
   git clone \
     --single-branch \
-    --branch work/mcpfs-p02b-power-wave \
+    --branch work/mcpfs-p02a-command-surface \
     https://github.com/ThorFuchs/Swift-MCP-SDK.git \
     "$SRC"
+  git -C "$SRC" bundle verify "$PACK/source.bundle"
+  git -C "$SRC" fetch "$PACK/source.bundle" \
+    refs/heads/work/mcpfs-p02b-power-wave
   git -C "$SRC" checkout --detach "$CANDIDATE_HEAD"
   test "$(git -C "$SRC" rev-parse HEAD)" = "$CANDIDATE_HEAD"
 
