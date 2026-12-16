@@ -8,7 +8,7 @@ PACK=$(cd -- "$(dirname -- "$0")" && pwd -P)
 SRC=$(cd -- "$1" && pwd -P); RUN_PARENT=$(cd -- "$2" && pwd -P)
 QUIET=${5:-}
 IMAGE=sha256:a56214cbbd2fb97d8b76547f5c47976f7de81f398c1905ab760d3b90ce883fc6
-[[ $(id -u) != 0 && $(uname -m) = aarch64 ]]
+[[ $(id -u) != 0 && $(uname -m) = aarch64 ]] || { echo "run-native.sh: requires a non-root user on aarch64" >&2; exit 2; }
 [[ "$PACK" != *,* && "$SRC" != *,* && "$RUN_PARENT" != *,* ]]
 [[ "$RUN_PARENT/" != "$SRC/"* && "$SRC/" != "$RUN_PARENT/"* && "$RUN_PARENT/" != "$PACK/"* && "$PACK/" != "$RUN_PARENT/"* ]]
 RUNNING=$(docker ps -q)
