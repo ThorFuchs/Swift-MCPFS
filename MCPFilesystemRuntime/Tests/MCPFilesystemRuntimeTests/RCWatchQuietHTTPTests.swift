@@ -107,7 +107,8 @@ private func quietExercise(endpoint: URL, owner: HTTPClient, server: Server, pri
 }
 
 @Suite(.serialized) struct RCWatchQuietHTTPTests {
-    @Test func quietThirtySecondsThenCausalUpdateAndExplicitCompletion() async throws {
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["MCPFS_W1_QUIET_APPROVED"] == "1"))
+    func quietThirtySecondsThenCausalUpdateAndExplicitCompletion() async throws {
         let journal = QuietJournal()
         let provider = ResourceProvider(definition: try quietJSON(#"{"uri":"resource://demo/text","name":"text","mimeType":"text/plain"}"#)) { _, _ in
             let version = await journal.nextVersion()

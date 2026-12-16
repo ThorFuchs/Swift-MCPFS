@@ -20,6 +20,7 @@ private enum RCWatchFailure: Error, Equatable, Sendable {
 }
 enum RCWatchMode: String, Sendable, CaseIterable {
     case exactClose, partialAck, duplicateAck, foreignAck, preAckUpdate, preAckCompletion
+    case duplicateURI, foreignURI, missingCatalog, missingTerminal, miscorrelatedUpdate, malformedUpdate
     case foreignUpdate, disconnect, catalog, delayedAckRead, pendingInvalidation
 }
 private enum RCMarker: Hashable, Sendable {
@@ -86,6 +87,12 @@ private actor RCWatchScript: ClientTransport {
             switch mode {
             case .partialAck:
                 try await receive(ack(id, rcPartial))
+            case .duplicateURI:
+                try await receive(ack(id, #"{"resourceSubscriptions":["resource://demo/text","resource://demo/text"],"resourcesListChanged":true}"#))
+            case .foreignURI:
+                try await receive(ack(id, #"{"resourceSubscriptions":["resource://demo/text","resource://demo/outside"],"resourcesListChanged":true}"#))
+            case .missingCatalog:
+                try await receive(ack(id, #"{"resourceSubscriptions":["resource://demo/text","resource://demo/other"]}"#))
             case .foreignAck:
                 try await receive(ack(#""foreign-subscription""#, rcFilter))
             case .preAckUpdate:
@@ -98,6 +105,13 @@ private actor RCWatchScript: ClientTransport {
                 switch mode {
                 case .duplicateAck: try await receive(ack(id, rcFilter))
                 case .foreignUpdate: try await receive(update(id, "resource://demo/unadmitted"))
+                case .missingTerminal:
+                    // Exchange EOF without a terminal result is not an explicit close.
+                    return
+                case .miscorrelatedUpdate:
+                    try await receive(update(id == "1" ? "2" : "1", rcURI))
+                case .malformedUpdate:
+                    try await receive(Data(#"{"jsonrpc":"2.0","method":"notifications/resources/updated","params":{"_meta":{"io.modelcontextprotocol/subscriptionId":\#(id)},"uri":42}}"#.utf8))
                 case .disconnect: throw RCWatchFailure.disconnected
                 case .catalog:
                     try await receive(Data(#"{"jsonrpc":"2.0","method":"notifications/resources/list_changed","params":{"_meta":{"io.modelcontextprotocol/subscriptionId":\#(id)}}}"#.utf8))
@@ -143,7 +157,8 @@ private func rcMonitor(_ backend: SDKFilesystemBackend, fs: VirtualFilesystem, o
 
 @Suite struct RCWatchConsumerTests {
     @Test(arguments: [RCWatchMode.exactClose, .partialAck, .duplicateAck, .foreignAck, .preAckUpdate,
-                     .preAckCompletion, .foreignUpdate, .disconnect, .catalog])
+                     .preAckCompletion, .foreignUpdate, .disconnect, .catalog, .duplicateURI, .foreignURI, .missingCatalog,
+                     .missingTerminal, .miscorrelatedUpdate, .malformedUpdate])
     func terminalAuthorityNeverReopens(mode: RCWatchMode) async throws {
         let script = RCWatchScript(mode), observed = RCWatchObserved()
         let mount = try await rcDiscover(script)
@@ -155,16 +170,31 @@ private func rcMonitor(_ backend: SDKFilesystemBackend, fs: VirtualFilesystem, o
             }
             throw RCWatchFailure.unexpectedCompletion
         } catch ResourceFidelityError.watchMismatch {
-            try #require(mode == .partialAck)
+            try #require([RCWatchMode.partialAck, .duplicateURI, .missingCatalog].contains(mode))
         } catch ResourceFidelityError.watchEnded {
             try #require(mode == .exactClose || mode == .catalog)
-        } catch ClientError.invalidResponse(_) {
-            try #require([RCWatchMode.duplicateAck, .foreignAck, .preAckUpdate, .preAckCompletion, .foreignUpdate].contains(mode))
+        } catch ClientError.noResponse {
+            try #require(mode == .missingTerminal)
+        } catch ClientError.invalidResponse(let reason) {
+            switch mode {
+            case .duplicateAck: #expect(reason == "duplicate subscription acknowledgement")
+            case .foreignAck:
+                // A string ID may be rejected by the schema before correlation.
+                #expect(reason == "subscription ID does not match request" || reason == "notifications/subscriptions/acknowledged")
+            case .foreignURI: #expect(reason == "acknowledged unrequested filter")
+            case .preAckUpdate: #expect(reason == "event before subscription acknowledgement")
+            case .preAckCompletion: #expect(reason == "subscription completed before acknowledgement")
+            case .foreignUpdate: #expect(reason == "event outside acknowledged filter")
+            case .miscorrelatedUpdate: #expect(reason == "subscription ID does not match request")
+            case .malformedUpdate: #expect(reason == "notifications/resources/updated")
+            default: throw ClientError.invalidResponse(reason)
+            }
         } catch RCWatchFailure.disconnected {
             try #require(mode == .disconnect)
         } catch { throw error }
         let (ackCount, changes) = await observed.receipt()
-        let expectedAck = [RCWatchMode.exactClose, .duplicateAck, .foreignUpdate, .disconnect, .catalog].contains(mode) ? 1 : 0
+        let expectedAck = [RCWatchMode.exactClose, .duplicateAck, .foreignUpdate, .disconnect, .catalog,
+                           .missingTerminal, .miscorrelatedUpdate, .malformedUpdate].contains(mode) ? 1 : 0
         #expect(ackCount == expectedAck)
         #expect(changes == (mode == .catalog ? [.catalogChanged] : []))
         // Direct backend reads do not own a VFS: verify that terminal watch
@@ -233,5 +263,39 @@ private func rcMonitor(_ backend: SDKFilesystemBackend, fs: VirtualFilesystem, o
             #expect(ackCount == 1 && changes == [.updated(rcURI)])
         } catch { await fs.shutdown(); throw error }
         await fs.shutdown()
+    }
+
+    @Test func shutdownDuringReadCannotReopenAuthority() async throws {
+        let script = RCWatchScript(.pendingInvalidation), observed = RCWatchObserved()
+        let mount = try await rcDiscover(script), backend = try #require(mount.backend as? SDKFilesystemBackend)
+        let fs = try VirtualFilesystem(mounts: [mount], layout: .hierarchical, cache: FilesystemCachePolicy())
+        let monitor = Task { try await rcMonitor(backend, fs: fs, observed: observed) }
+        do {
+            try await script.wait(.ackDelivered)
+            async let opening = fs.open(rcPath)
+            try await script.wait(.firstReadEntered)
+            await fs.shutdown()
+            monitor.cancel()
+            await #expect(throws: CancellationError.self) { try await monitor.value }
+            await script.mark(.releaseRead)
+            do {
+                _ = try await opening
+                throw RCWatchFailure.unexpectedCompletion
+            } catch FilesystemError.closed {}
+            await fs.shutdown()
+            await #expect(throws: FilesystemError.closed) { try await fs.open(rcPath) }
+            await #expect(throws: ResourceFidelityError.watchEnded) {
+                try await backend.monitorResourceChanges { _ in throw RCWatchFailure.unexpectedEvent }
+            }
+            let (ackCount, changes) = await observed.receipt()
+            #expect(ackCount == 1 && changes.isEmpty)
+            #expect(await script.counts() == [1,1,1,1])
+        } catch {
+            monitor.cancel()
+            await script.mark(.releaseRead)
+            await fs.shutdown()
+            _ = await monitor.result
+            throw error
+        }
     }
 }
