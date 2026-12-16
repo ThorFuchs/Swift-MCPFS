@@ -1,0 +1,16 @@
+[
+  {
+    "label": "R1",
+    "remote": "f31a8a63a6aeee32952a6e138078a89205633ead",
+    "original": "d2942e4c8fb931b8f6c7d4515fc2512399df4867",
+    "tree": "faed25fe134d03dcc6a0b1c85b50f684d4838750",
+    "commitObject": "tree faed25fe134d03dcc6a0b1c85b50f684d4838750\nparent 80729818fb262567240967d082bb952dbe55d0d5\nauthor MCPFS Qualification <mcpfs-qualification@invalid> 1797388800 +0000\ncommitter MCPFS Qualification <mcpfs-qualification@invalid> 1797388800 +0000\n\nMCPFS RC W1 R1: watch lifetime and consumer qualification controls\n"
+  },
+  {
+    "label": "R2",
+    "remote": "abe160cc3db63cffff6df0f01e1a9d745810249b",
+    "original": "5408cb670707e110ccd2618c3cc6622435f9d3c4",
+    "tree": "c9f256e72305b01fcdc48268c1860594b8abc274",
+    "commitObject": "tree c9f256e72305b01fcdc48268c1860594b8abc274\nparent d2942e4c8fb931b8f6c7d4515fc2512399df4867\nauthor MCPFS Qualification <mcpfs-qualification@invalid> 1797425346 +0100\ncommitter MCPFS Qualification <mcpfs-qualification@invalid> 1797425346 +0100\n\nMCPFS W1 R2: bind watch and cache witnesses to one owned generation\n"
+  }
+]
