@@ -56,7 +56,7 @@ Operator planning for the ARM64 window (Mac Studio, Multipass guest `swift-ci-li
 
 | Gate | Class | State |
 | --- | --- | --- |
-| Integrated Swift 6.4.2 ARM64 Debug/Release (60 executions + 23 CLI checks) | OPERATOR_REQUIRED | NOT_RUN. R2 launcher rejects R3 by design; a reviewed R3 manifest is needed to include the new suite. |
+| Integrated Swift 6.4.2 ARM64 Debug/Release on R3 `011cd1c` (70 case executions + 23 CLI checks) | REVIEW_REQUIRED, then OPERATOR_REQUIRED | R3 packet prepared in `Tools/qualification/wave1/r3/` (PREPARED_NOT_RUN); needs independent review, then the operator window. |
 | Seven default physical watch cases on the approved guest | OPERATOR_REQUIRED | NOT_RUN |
 | Missing-ACK bound, W02 30 s quiet window, W09 silent peer, consumer-lock seeding | MAINTAINER_DECISION | Recommendations in §3; no decision yet. |
 | Accepted SDK successor (#22/#83: D5 TLS owner repair, H4, revocation), reconcile 8 seams + #70 | BLOCKED | No successor. Wave 2 not started. |

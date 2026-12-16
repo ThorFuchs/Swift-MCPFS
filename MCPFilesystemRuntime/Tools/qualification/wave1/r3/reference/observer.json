@@ -1,0 +1,19 @@
+{
+  "candidate": "541b42e1457578d1f4c7ccff8593712861974dbc",
+  "changed": {
+    "Experimental/MCPFilesystemRuntime/Sources/MCPFSRuntimeHTTPFixture/main.swift": {
+      "blob": "df27ced0c902a8c00d22d432f42f0f945634caf0",
+      "mode": "100644"
+    },
+    "Experimental/MCPFilesystemRuntime/Sources/MCPFilesystemRuntime/LinuxHTTPMountRuntime.swift": {
+      "blob": "d1dcb7dd493f23faa1573cacddea1676cf6b2e71",
+      "mode": "100644"
+    },
+    "Experimental/MCPFilesystemRuntime/Sources/MCPFilesystemRuntime/RetiringHTTPTransport.swift": {
+      "blob": "319246b9b6f80f3cb36137cfba4a5c8c6a9286c5",
+      "mode": "100644"
+    }
+  },
+  "patchSHA256": "66e0508bfc227e1fe6457b7b5b81b7386f3462971ca3110ac3b2709f4d7064c4",
+  "tree": "8a58c899d420b8894a8fcef5142183cc05645ecc"
+}

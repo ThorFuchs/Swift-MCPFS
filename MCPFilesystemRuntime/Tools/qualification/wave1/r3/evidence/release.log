@@ -1,0 +1,39 @@
+Building for production...
+[Constructing description]
+[Planning deferred tasks]
+[30 / 49] MCPFilesystem
+[39 / 51] MCPFilesystemTests-product
+[44 / 51] MCPFilesystemTests-product
+[48 / 53] MCPFilesystemTests-test-runner
+[53 / 53] MCPFilesystemTests-test-runner
+Build complete! (30.55 secs)
+◇ Test run started.
+↳ Testing Library Version: 6.4.2 (288a2328ff84644)
+↳ Target Platform: x86_64-unknown-linux-gnu
+◇ Suite RCWatchLifetimeTests started.
+◇ Test exactAckIsByteExactNotCanonicalEquivalence() started.
+✔ Test exactAckIsByteExactNotCanonicalEquivalence() passed after 0.001 seconds.
+◇ Test duplicateClaimDoesNotStartSecondLifetime() started.
+✔ Test duplicateClaimDoesNotStartSecondLifetime() passed after 0.001 seconds.
+◇ Test duplicateAckRevokesCacheAuthorityPermanently() started.
+✔ Test duplicateAckRevokesCacheAuthorityPermanently() passed after 0.001 seconds.
+◇ Test lateAckAfterEndCannotReanimate() started.
+✔ Test lateAckAfterEndCannotReanimate() passed after 0.001 seconds.
+◇ Test invalidEventBeforeAckPermanentlyEndsAuthority() started.
+✔ Test invalidEventBeforeAckPermanentlyEndsAuthority() passed after 0.001 seconds.
+◇ Test cacheExpiryDoesNotConsumeWatchAuthority() started.
+✔ Test cacheExpiryDoesNotConsumeWatchAuthority() passed after 0.001 seconds.
+◇ Test cacheDeadlineIsAbsoluteNotRefreshedByPublication() started.
+✔ Test cacheDeadlineIsAbsoluteNotRefreshedByPublication() passed after 0.001 seconds.
+◇ Test zeroNegativeAndMissingTTLDoNotEndWatch() started.
+✔ Test zeroNegativeAndMissingTTLDoNotEndWatch() passed after 0.001 seconds.
+◇ Test detachedTicketCannotRemoveLaterReadyValue() started.
+✔ Test detachedTicketCannotRemoveLaterReadyValue() passed after 0.001 seconds.
+◇ Test retiredLedgerCannotPublishPendingEntriesIntoNewGeneration() started.
+✔ Test retiredLedgerCannotPublishPendingEntriesIntoNewGeneration() passed after 0.001 seconds.
+◇ Test catalogChangeAndForeignResourceDoNotShareRetiredAuthority() started.
+✔ Test catalogChangeAndForeignResourceDoNotShareRetiredAuthority() passed after 0.001 seconds.
+◇ Test multipartAndEnvelopeStayUncachedEvenWithValidAck() started.
+✔ Test multipartAndEnvelopeStayUncachedEvenWithValidAck() passed after 0.001 seconds.
+✔ Suite RCWatchLifetimeTests passed after 0.003 seconds.
+✔ Test run with 12 tests in 1 suite passed after 0.003 seconds.
