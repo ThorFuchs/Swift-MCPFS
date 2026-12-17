@@ -26,18 +26,30 @@ Environment: Ubuntu 24.04.5 x86_64, 4 vCPU, 15 GiB, no IPv6, root with a separat
 | Same plus `RCWatchMalformedWireTests` | Debug and Release: 20 tests in 4 suites pass; malformed-wire 5/5 cases | RUNTIME_PASS x86_64 |
 | Mutation control (peer sends a valid completion after ACK) | Test fails as required: graceful attribution detected | negative control |
 
+**Full R3 run, 16–17 Dec (same container, candidate `011cd1c`, every consumer lock seeded from the root lock with `--disable-automatic-resolution`, W02 enabled after approval):**
+
+| Check | Debug | Release |
+| --- | --- | --- |
+| R3 `prepare.py verify`, `native.py selftest`, watch selftests | PASS | — |
+| Broker C controls 12/12, PTY signal matrix 4/4 on R3 (unprivileged) | PASS | — |
+| `MCPFilesystem`, `MCPFilesystemHost`, `MCPFilesystemLinux`, `MCPFilesystemMountBroker`, `MCPFilesystemSDK` full suites | PASS | PASS |
+| `MCPFilesystemRuntime` full suite incl. malformed-wire 5/5 and **W02 quiet test** | PASS (W02 53.6 s) | PASS (W02 32.9 s) |
+| Root SDK full suite with `MCP_STDIO_FIXTURE`/`MCP_EXAMPLE_STDIO` (about 870 tests, 8 P03-D seams included) | 2 RED: `nativeHTTPH4KeepaliveWritePressureWitness` (known SDK RED in debug on `073af7f`), `dualLoopbackListenersSharePortAndJoinIndependently` (no IPv6 in container) | 1 RED: the IPv6 test only |
+
+W02 here is `PASS_SCOPED` for TCP/SSE on x86_64 only; ARM64 and physical W02 remain operator. No MCPFS-caused RED was observed. Archive `MCPFS-RC-W1-R3-full-x86_64.tar.gz`, 129,742 bytes, SHA-256 `7dfcc0349ec09152dfd846a1e7f3b72f2b64937c9c5ab439403626b04ad4bc0e`.
+
 Archives in project custody: `MCPFS-RC-W1-R3-local-x86_64.tar.gz` 17,698 bytes SHA-256 `984f9e0b4a07c003824fb7cbeae5738cc7e40a4d11064d850e0442e35c5ae32d` (first runs, unpinned graph, retained) and `MCPFS-RC-W1-R3-local-x86_64-rootlock.tar.gz` 17,006 bytes SHA-256 `4a7b131bd4ef193e43ea582bf75b9daabf1856bf12060bba925a41813fc2167d` (root-lock runs). Seeded consumer lock SHA-256 `2f0f5cf4e7071a1ca4029c0b96df64edb84dac852e2dcb6f9fbf69baef7f020b`.
 
-## 3. Recommendations of the previous MCPFS owner (16 Dec, not decisions)
+## 3. Recommendations of the previous MCPFS owner and maintainer decision
 
-Recorded from the frozen W1 R2 session. Each remains `MAINTAINER_DECISION` until the maintainer and, where named, the SDK owner decide.
+Recorded from the frozen W1 R2 session. **Maintainer decision, 16 Dec 23:23 UTC:** Thorsten approved all four recommendations (missing-ACK, W02, W09, consumer lock); asked explicitly whether this includes the 30 s W02 quiet test, he confirmed at 23:52 UTC: “Ja, ist freigegeben.” The concrete establishment bound remains the SDK owner's choice.
 
 | Question | Recommendation | Status |
 | --- | --- | --- |
-| Missing ACK | Binding establishment deadline owned by the shared SDK. No positive cache before exact ACK; on expiry retire the generation, cancel and join the monitor; a late ACK never reactivates; no reconnect or replay. Bound chosen by the SDK owner; the 10 s HTTP parameter is not that contract. A controlled missing-ACK expiry test does not exist yet (`missingTerminal` covers EOF after ACK). | BLOCKED_POLICY |
-| W02 | Approve the existing 30 s `quietThirtySecondsThenCausalUpdateAndExplicitCompletion` test, then run with `MCPFS_W1_QUIET_APPROVED=1` / `--quiet-policy-confirmed`. Historical 3/4 HOLD unchanged. | Awaiting approval |
-| W09 | Restricted v1 contract: no inactivity expiry from missing updates; detected loss, explicit completion or authority loss retires the generation; no reconnect; no bounded detection claim for fully silent peers. A guarantee would need an SDK heartbeat or lease contract with its own tests. W02, W05 and the R3 malformed-wire test do not substitute. | BLOCKED_POLICY |
-| Consumer lock | Keep seeding from the root lock (blob `6493e53772128b4e70ef0c68c55184cd497bde45`, 27 pins); the missing runtime lock was intentional. Add one shared, versioned seeding script for development, CI and qualification with `--disable-automatic-resolution` and a graph check. A second maintained lock only for a separately distributed runtime. | Awaiting decision |
+| Missing ACK | Binding establishment deadline owned by the shared SDK. No positive cache before exact ACK; on expiry retire the generation, cancel and join the monitor; a late ACK never reactivates; no reconnect or replay. Bound chosen by the SDK owner; the 10 s HTTP parameter is not that contract. A controlled missing-ACK expiry test does not exist yet (`missingTerminal` covers EOF after ACK). | APPROVED in principle; bound owned by SDK owner, not yet set. Missing-ACK test stays BLOCKED until the bound exists. |
+| W02 | Approve the existing 30 s `quietThirtySecondsThenCausalUpdateAndExplicitCompletion` test, then run with `MCPFS_W1_QUIET_APPROVED=1` / `--quiet-policy-confirmed`. Historical 3/4 HOLD unchanged. | APPROVED. Local TCP/SSE run recorded in §2; ARM64 and physical W02 remain operator. |
+| W09 | Restricted v1 contract: no inactivity expiry from missing updates; detected loss, explicit completion or authority loss retires the generation; no reconnect; no bounded detection claim for fully silent peers. A guarantee would need an SDK heartbeat or lease contract with its own tests. W02, W05 and the R3 malformed-wire test do not substitute. | APPROVED as the v1 contract. A test of the restricted contract (no false bounded-detection claim) is still to be written. |
+| Consumer lock | Keep seeding from the root lock (blob `6493e53772128b4e70ef0c68c55184cd497bde45`, 27 pins); the missing runtime lock was intentional. Add one shared, versioned seeding script for development, CI and qualification with `--disable-automatic-resolution` and a graph check. A second maintained lock only for a separately distributed runtime. | APPROVED. `Tools/seed-consumer-lock.py` (seed, flags, check) added. |
 | Plan B for a late SDK successor | Continue W1 (ARM64, FUSE) and P04/P05 preparation; a separately approved minimal backport by the SDK owner with full requalification is possible. No HTTP repair in the MCPFS branch. | Noted |
 | PRs #60–#96 | #96 (`80729818`) is the only accepted base. 21 of 22 open MCPFS drafts are superseded as integration items (#70 stays a separate SDK candidate `0fb31f0b`, overlap resolved in Wave 2). Do not re-merge; closure and deletion are a later batch decision. | Noted |
 | RC1 | MCPFS `EXPERIMENTAL`, `RELEASE_NOT_ADMITTED`, not an RC1 prerequisite, campaign `POST_RC1_HOLD`, Wave 2 `BLOCKED_ON_QUALIFIED_SHARED_SDK_SUCCESSOR`, release recommendation `NO-GO`. | As recorded in #86, #97 and the T−48 ledger |
@@ -56,9 +68,10 @@ Operator planning for the ARM64 window (Mac Studio, Multipass guest `swift-ci-li
 
 | Gate | Class | State |
 | --- | --- | --- |
-| Integrated Swift 6.4.2 ARM64 Debug/Release on R3 `011cd1c` (70 case executions + 23 CLI checks) | REVIEW_REQUIRED, then OPERATOR_REQUIRED | R3 packet prepared in `Tools/qualification/wave1/r3/` (PREPARED_NOT_RUN); needs independent review, then the operator window. |
+| Integrated Swift 6.4.2 ARM64 Debug/Release on R3 `011cd1c` (70 case executions + 23 CLI checks, 72 with W02) | OPERATOR_REQUIRED | R3 packet `2d31118` independently reviewed (#97), findings F1–F4 fixed and re-reviewed: operator-ready. W02 approved, so the native run may use `--quiet-policy-confirmed`. NOT_RUN. |
 | Seven default physical watch cases on the approved guest | OPERATOR_REQUIRED | NOT_RUN |
-| Missing-ACK bound, W02 30 s quiet window, W09 silent peer, consumer-lock seeding | MAINTAINER_DECISION | Recommendations in §3; no decision yet. |
+| Missing-ACK bound value | SDK owner | Policy approved; numeric bound not set. |
+| W09 restricted-contract test | CODEX_READY | Follow-up of the 16 Dec decision. |
 | Accepted SDK successor (#22/#83: D5 TLS owner repair, H4, revocation), reconcile 8 seams + #70 | BLOCKED | No successor. Wave 2 not started. |
 | Prior 15 physical scenarios on one integrated identity | BLOCKED on successor | NOT_RUN |
 | P04 security negatives, P05 install/upgrade/rollback rehearsal, signing, SBOM | PREPARED / MAINTAINER_DECISION | Not started beyond plans in WAVE1.md |
