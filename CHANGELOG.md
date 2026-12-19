@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Repository hygiene: campaign notes and qualification scripts moved to
+  `Docs/History`; short module READMEs; `SECURITY.md`, `CONTRIBUTING.md` and
+  `.spi.yml` added. No code changes.
+
 ## 1.0.0-rc.1 (2026-12-19)
 
 First release candidate of Swift-MCPFS as its own package, built on the
