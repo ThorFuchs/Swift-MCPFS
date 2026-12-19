@@ -18,14 +18,20 @@ concurrency:
 
 jobs:
   core-linux:
-    name: Core (Linux x86_64, Swift ${{ matrix.swift }}, ${{ matrix.config }})
-    runs-on: ubuntu-24.04
+    name: Core (Linux ${{ matrix.arch }}, Swift ${{ matrix.swift }}, ${{ matrix.config }})
+    runs-on: ${{ matrix.runner }}
     container: swift:${{ matrix.swift }}-noble
     strategy:
       fail-fast: false
       matrix:
         swift: ["6.2.3", "6.4.2"]
         config: [debug, release]
+        arch: [x86_64, aarch64]
+        include:
+          - arch: x86_64
+            runner: ubuntu-24.04
+          - arch: aarch64
+            runner: ubuntu-24.04-arm
     steps:
       - uses: actions/checkout@v4
       - run: swift --version
@@ -39,8 +45,16 @@ jobs:
   # setuid fusermount3 helper. They need a non-root user and /dev/fuse, so they
   # are skipped in the root jobs above and run here.
   real-mount-linux:
-    name: Real FUSE mount (Linux x86_64, Swift 6.2.3, non-root)
-    runs-on: ubuntu-24.04
+    name: Real FUSE mount (Linux ${{ matrix.arch }}, Swift 6.2.3, non-root)
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            runner: ubuntu-24.04
+          - arch: aarch64
+            runner: ubuntu-24.04-arm
     container:
       image: swift:6.2.3-noble
       options: --device /dev/fuse --cap-add SYS_ADMIN --security-opt apparmor:unconfined

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- CI runs every Linux job, including the real FUSE mount, on ARM64 (aarch64)
+  as well as x86_64.
 - Repository hygiene: campaign notes and qualification scripts moved to
   `Docs/History`; short module READMEs; `SECURITY.md`, `CONTRIBUTING.md` and
   `.spi.yml` added. No code changes.

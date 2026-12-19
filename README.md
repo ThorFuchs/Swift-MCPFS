@@ -27,7 +27,7 @@ Every public API is documented. Build the DocC archives with
 
 ## Requirements
 
-- Swift 6.2 or later (CI: 6.2.3 and 6.4.2 on Linux, Xcode 26 on macOS).
+- Swift 6.2 or later (CI: 6.2.3 and 6.4.2 on Linux x86_64 and ARM64, Xcode 26 on macOS).
 - For mounting on Linux: a non-root user, read/write access to `/dev/fuse` and
   the `fuse3` package (`/usr/bin/fusermount3`).
 

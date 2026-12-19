@@ -33,8 +33,8 @@ with `MCPFS_REQUIRE_REAL_MOUNT=1` they fail instead of skipping.
 - Document every new public declaration; `Scripts/docs.sh` must stay clean.
 - Add a line to the `Unreleased` section of [CHANGELOG.md](CHANGELOG.md) for
   anything a user notices.
-- CI must be green: Linux 6.2.3 and 6.4.2 in debug and release, macOS, the
-  real-mount job and DocC.
+- CI must be green: Linux x86_64 and ARM64 with 6.2.3 and 6.4.2 in debug and
+  release, macOS, the real-mount jobs on both architectures and DocC.
 - Pull requests are merged with a merge commit.
 
 By contributing you agree that your contribution is licensed under the
