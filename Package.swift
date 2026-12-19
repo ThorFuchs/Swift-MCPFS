@@ -19,9 +19,9 @@ let package = Package(
     dependencies: [
         .package(url: "https://github.com/modelcontextprotocol/swift-sdk.git", .upToNextMajor(from: "1.0.0")),
         .package(url: "https://github.com/apple/swift-crypto.git", "4.0.0"..<"6.0.0"),
-        // TODO(rc.1): replace the revision with the first Swift-MCP-Extensions tag.
+        // TODO(rc.1): replace the revision with tag 0.1.0 (same commit, qualified).
         .package(url: "https://github.com/ThorFuchs/swift-mcp-extensions.git",
-                 revision: "78ea085c23e5303fd8318a3f77a18ed6d78c1d5c"),
+                 revision: "8070accc5382fb37eede8be43dc6dca8e4b4f121"),
         .package(url: "https://github.com/swift-server/async-http-client.git", from: "1.37.1"),
     ],
     targets: [
