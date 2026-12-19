@@ -2,12 +2,18 @@
 import Foundation
 import Glibc
 import AsyncHTTPClient
-import MCPClient
-import MCPHTTPClient
+import MCP
+import MCPAsyncHTTPClientTransport
 import MCPFilesystem
 import MCPFilesystemHost
 import MCPFilesystemSDK
 import MCPFilesystemLinux
+
+/// The released version of the MCPFS runtime, sent as the MCP client version.
+public enum MCPFilesystemRuntimeVersion {
+    /// The semantic version string of this release.
+    public static let current = "1.0.0-rc.1"
+}
 
 public enum RuntimeBindingError: Error, Equatable, Sendable {
     case privilegedIdentity, toolHelperNotAdmitted, inconsistentPlan
@@ -88,6 +94,18 @@ private func cliOptions(_ plan: MountPlan) throws -> [String: SDKResourceOptions
 /// Experimental binding against the public SDK and existing FUSE driver.
 /// This does not implement a mount broker or install a production executable.
 public enum LinuxHTTPMountRuntime {
+    /// Client configuration shared by every admitted server. The request
+    /// timeout is the acknowledgement deadline for each MCP request.
+    static let clientConfiguration = Client.Configuration.default
+
+    /// Flattens ordered header pairs into the transport's header map. A later
+    /// pair with the same name replaces an earlier one.
+    static func headers(_ pairs: [(name: String, value: String)]) -> [String: String] {
+        var result: [String: String] = [:]
+        for pair in pairs { result[pair.name] = pair.value }
+        return result
+    }
+
     /// A trusted mount owner is invoked only after complete catalog discovery
     /// and view construction. Use a fresh plan/generation for recovery.
     /// `toolScripts` requires an externally admitted immutable helper identity;
@@ -135,12 +153,19 @@ public enum LinuxHTTPMountRuntime {
             guard let server = byName[requested.name] else { throw RuntimeBindingError.inconsistentPlan }
             let terminal = SessionTerminal()
             // Exactly one separately owned HTTP client per admitted server.
-            // No shared client, redirect following, proxy or challenge handler.
-            let owner = HTTPClient(configuration: .init(redirectConfiguration: .disallow, proxy: nil))
-            let transport = HTTPClientTransport(endpoint: server.endpoint, client: owner,
-                maximumMessageBytes: limits.toolBytes, timeout: .seconds(10),
-                headers: { server.authorizationHeaders() })
-            let client = Client(transport: RetiringHTTPTransport(base: transport, terminal: terminal))
+            // No shared client, redirect following or proxy; the MCP client
+            // has no authorization challenge handler either.
+            let owner = HTTPClient(eventLoopGroup: HTTPClient.defaultEventLoopGroup,
+                configuration: .init(redirectConfiguration: .disallow,
+                                     timeout: .init(connect: .seconds(10), read: .seconds(10)),
+                                     proxy: nil))
+            let transport = AsyncHTTPClientTransport(endpoint: server.endpoint,
+                configuration: .init(maximumMessageBytes: limits.toolBytes, connectTimeout: .seconds(10),
+                                     headers: { Self.headers(server.authorizationHeaders()) }),
+                httpClient: owner)
+            let client = Client(name: "swift-mcpfs", version: MCPFilesystemRuntimeVersion.current,
+                                configuration: clientConfiguration)
+            let wrapped = RetiringHTTPTransport(base: transport, terminal: terminal)
             let options = effectiveOptions[server.name] ?? .init()
             let policy = SDKProjectionPolicy(resources: server.resources, tools: server.tools, skills: server.skills,
                 allowedTools: server.executableTools ? server.allowedTools : [], maximumPages: 128, resourceOptions: options)
@@ -148,9 +173,11 @@ public enum LinuxHTTPMountRuntime {
                 { try await watches.monitor(name: server.name) }
             ] : []
             return OwnedServer<Mount>(discover: {
-                try await SDKFilesystemBackend.discover(name: server.name, client: client, policy: policy, limits: limits)
+                try await client.connect(transport: wrapped)
+                return try await SDKFilesystemBackend.discover(name: server.name, client: client, policy: policy, limits: limits)
             }, monitor: { try await terminal.wait() }, additionalMonitors: monitors, close: {
                 await terminal.retire()
+                await client.disconnect()
                 try await owner.shutdown()
             })
         }, prepare: { completePlan, projections in

@@ -19,6 +19,10 @@ let package = Package(
     dependencies: [
         .package(url: "https://github.com/modelcontextprotocol/swift-sdk.git", .upToNextMajor(from: "1.0.0")),
         .package(url: "https://github.com/apple/swift-crypto.git", "4.0.0"..<"6.0.0"),
+        // TODO(rc.1): replace the revision with the first Swift-MCP-Extensions tag.
+        .package(url: "https://github.com/ThorFuchs/swift-mcp-extensions.git",
+                 revision: "78ea085c23e5303fd8318a3f77a18ed6d78c1d5c"),
+        .package(url: "https://github.com/swift-server/async-http-client.git", from: "1.37.1"),
     ],
     targets: [
         .target(name: "MCPFilesystem", path: "MCPFilesystem/Sources/MCPFilesystem"),
@@ -51,6 +55,13 @@ package.products += [
     .library(name: "MCPFilesystemMountBroker", targets: ["MCPFilesystemMountBroker"]),
     .executable(name: "mcpfs-fuse-probe", targets: ["MCPFSFuseProbe"]),
     .executable(name: "mcpfs-invoke", targets: ["MCPFSInvoke"]),
+    .library(name: "MCPFilesystemRuntime", targets: ["MCPFilesystemRuntime"]),
+    .executable(name: "swift-mcpfs-native", targets: ["SwiftMCPFSNative"]),
+]
+// Test-only servers for the runtime's HTTP witnesses.
+package.dependencies += [
+    .package(url: "https://github.com/hummingbird-project/hummingbird.git", .upToNextMajor(from: "2.29.0")),
+    .package(url: "https://github.com/swift-server/swift-service-lifecycle.git", .upToNextMajor(from: "2.6.0")),
 ]
 package.targets += [
     .target(name: "CLinuxMCPFS", path: "MCPFilesystemLinux/Sources/CLinuxMCPFS"),
@@ -70,5 +81,27 @@ package.targets += [
     .testTarget(name: "MCPFilesystemMountBrokerTests",
                 dependencies: ["MCPFilesystemMountBroker", "MCPFilesystemHost"],
                 path: "MCPFilesystemMountBroker/Tests/MCPFilesystemMountBrokerTests"),
+
+    .target(name: "MCPFilesystemRuntime", dependencies: [
+                "MCPFilesystemHost", "MCPFilesystem", "MCPFilesystemSDK", "MCPFilesystemLinux",
+                .product(name: "MCP", package: "swift-sdk"),
+                .product(name: "MCPAsyncHTTPClientTransport", package: "swift-mcp-extensions"),
+                .product(name: "AsyncHTTPClient", package: "async-http-client"),
+            ], path: "MCPFilesystemRuntime/Sources/MCPFilesystemRuntime"),
+    .executableTarget(name: "SwiftMCPFSNative",
+                      dependencies: ["MCPFilesystemRuntime", "MCPFilesystemHost", "MCPFilesystemLinux",
+                                     "MCPFilesystemMountBroker"],
+                      path: "MCPFilesystemRuntime/Sources/SwiftMCPFSNative"),
+    .testTarget(name: "MCPFilesystemRuntimeTests", dependencies: [
+                    "MCPFilesystemRuntime", "MCPFilesystemSDK", "MCPFilesystemHost", "MCPFilesystem",
+                    "MCPFilesystemLinux",
+                    .product(name: "MCP", package: "swift-sdk"),
+                    .product(name: "MCPAsyncHTTPClientTransport", package: "swift-mcp-extensions"),
+                    .product(name: "MCPHTTPEndpoint", package: "swift-mcp-extensions"),
+                    .product(name: "MCPHummingbird", package: "swift-mcp-extensions"),
+                    .product(name: "AsyncHTTPClient", package: "async-http-client"),
+                    .product(name: "Hummingbird", package: "hummingbird"),
+                    .product(name: "ServiceLifecycle", package: "swift-service-lifecycle"),
+                ], path: "MCPFilesystemRuntime/Tests/MCPFilesystemRuntimeTests"),
 ]
 #endif
