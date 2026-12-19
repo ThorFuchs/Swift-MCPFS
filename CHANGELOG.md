@@ -1,7 +1,16 @@
 # Changelog
 
-## Unreleased
+## 1.0.0 (2026-12-19)
 
+First stable release. The API is unchanged from 1.0.0-rc.1.
+
+- Qualified on ARM64 (aarch64): the full suite in debug and release and the
+  real FUSE mount tests, on an Ubuntu 24.04 ARM64 machine and in CI.
+- `CommandSurface.version` and `LinuxHTTPMountRuntime.version` are `1.0.0`.
+- The real-mount tests say why they cannot run (root, no `/dev/fuse`, no
+  `fusermount3`, or a shared mount propagation) instead of failing with the
+  broker's `sharedParent`; CONTRIBUTING.md shows how to run them in a private
+  mount namespace.
 - CI runs every Linux job, including the real FUSE mount, on ARM64 (aarch64)
   as well as x86_64.
 - Repository hygiene: campaign notes and qualification scripts moved to

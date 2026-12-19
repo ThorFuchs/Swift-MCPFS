@@ -14,12 +14,45 @@ import MCPFilesystemMountBroker
 //
 // These tests need what a real user of `swift-mcpfs-native mount` needs: a
 // non-root user, read/write access to /dev/fuse and a trusted setuid
-// /usr/bin/fusermount3. They are skipped elsewhere (for example as root in a
-// container). CI runs them on a GitHub-hosted Ubuntu runner.
+// /usr/bin/fusermount3. The mount broker also refuses a mountpoint whose
+// parent mount propagates mounts (systemd mounts `/` shared), so on an ordinary
+// host they run inside a private mount namespace; see CONTRIBUTING.md. They are
+// skipped elsewhere (for example as root in a container). CI runs them on
+// GitHub-hosted Ubuntu runners.
 
 enum RealMount {
-    static var available: Bool {
-        geteuid() != 0 && access("/dev/fuse", R_OK | W_OK) == 0 && access("/usr/bin/fusermount3", X_OK) == 0
+    static var available: Bool { missing == nil }
+
+    /// Why the real-mount tests cannot run here, or nil when they can.
+    static var missing: String? {
+        if geteuid() == 0 { return "runs as root; the broker needs a non-root user" }
+        if access("/dev/fuse", R_OK | W_OK) != 0 { return "no read/write access to /dev/fuse" }
+        if access("/usr/bin/fusermount3", X_OK) != 0 { return "no /usr/bin/fusermount3 (install fuse3)" }
+        if temporaryDirectoryPropagates {
+            return "the temporary directory's mount propagates (shared); run inside "
+                + "`unshare --mount --propagation private`, see CONTRIBUTING.md"
+        }
+        return nil
+    }
+
+    /// Whether the mount holding the temporary directory is shared or a slave
+    /// of another mount, which the broker refuses as a mountpoint's parent.
+    static var temporaryDirectoryPropagates: Bool {
+        guard let table = try? String(contentsOfFile: "/proc/self/mountinfo", encoding: .utf8) else { return false }
+        let directory = (NSTemporaryDirectory() as NSString).resolvingSymlinksInPath
+        var best: (path: String, propagates: Bool)?
+        for line in table.split(separator: "\n") {
+            let fields = line.split(separator: " ").map(String.init)
+            guard fields.count > 6, let dash = fields.firstIndex(of: "-") else { continue }
+            let path = fields[4]
+            guard directory == path || directory.hasPrefix(path == "/" ? "/" : path + "/") else { continue }
+            let optional = fields[6..<dash]
+            let propagates = optional.contains {
+                $0.hasPrefix("shared:") || $0.hasPrefix("master:") || $0.hasPrefix("propagate_from:")
+            }
+            if best == nil || path.count >= best!.path.count { best = (path, propagates) }
+        }
+        return best?.propagates ?? false
     }
 
     /// A fresh owner-private mountpoint inside an owner-private directory.
@@ -62,7 +95,7 @@ private func contents(_ path: String) throws -> Data {
     }
 }
 
-@Suite(.serialized, .enabled(if: RealMount.available, "needs a non-root user, /dev/fuse and fusermount3"))
+@Suite(.serialized, .enabled(if: RealMount.available, "needs a non-root user, /dev/fuse, fusermount3 and a private mount namespace"))
 struct RealMountTests {
     @Test func brokerMountServesTheCatalogAndUnmounts() async throws {
         let witness = Witness()
@@ -226,6 +259,6 @@ struct RealMountTests {
 /// real-mount suite can never be skipped there unnoticed.
 @Test func realMountIsAvailableWhenRequired() {
     if ProcessInfo.processInfo.environment["MCPFS_REQUIRE_REAL_MOUNT"] == "1" {
-        #expect(RealMount.available, "the real-mount job must run as non-root with /dev/fuse and fusermount3")
+        #expect(RealMount.missing == nil, "real-mount tests required but cannot run: \(RealMount.missing ?? "")")
     }
 }

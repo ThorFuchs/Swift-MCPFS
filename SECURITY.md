@@ -4,7 +4,8 @@
 
 | Version | Supported |
 |---|---|
-| 1.0.0-rc.1 and later 1.0 release candidates | Yes |
+| 1.x | Yes |
+| 1.0.0 release candidates | No, use 1.0.0 |
 | Anything older (the `Experimental/` code in Swift-MCP-SDK) | No |
 
 ## Reporting a vulnerability

@@ -24,8 +24,19 @@ Scripts/docs.sh            # DocC for every library, warnings are errors
 the same pull request.
 
 The real-mount tests (`RealMountTests`) need Linux, a non-root user, read and
-write access to `/dev/fuse` and the `fuse3` package. Without them they skip;
-with `MCPFS_REQUIRE_REAL_MOUNT=1` they fail instead of skipping.
+write access to `/dev/fuse` and the `fuse3` package. The mount broker also
+refuses a mountpoint whose parent mount is shared, which is the default on
+systemd hosts, so run them in a private mount namespace:
+
+```sh
+sudo unshare --mount --propagation private -- \
+    setpriv --reuid "$(id -u)" --regid "$(id -g)" --init-groups \
+    env -i HOME="$HOME" USER="$(id -un)" PATH="$PATH" \
+    bash -c 'MCPFS_REQUIRE_REAL_MOUNT=1 swift test --force-resolved-versions --filter "RealMount|realMount"'
+```
+
+Without these conditions the tests skip; with `MCPFS_REQUIRE_REAL_MOUNT=1` they
+fail instead, and the failure names what is missing.
 
 ## Pull requests
 

@@ -5,9 +5,8 @@ servers as a filesystem, in Swift. Built on the official
 [Swift MCP SDK](https://github.com/modelcontextprotocol/swift-sdk), with a Linux
 FUSE front end that needs no root and no libfuse. Apache-2.0.
 
-**Status: 1.0.0-rc.1, release candidate.** The API is what 1.0.0 is planned to
-ship. 1.0.0 follows after the native operator runs on ARM64 and physical
-machines.
+**Status: 1.0.0.** The public API follows semantic versioning: no breaking
+change before 2.0.
 
 ## What you get
 
@@ -35,7 +34,7 @@ Every public API is documented. Build the DocC archives with
 
 ```swift
 dependencies: [
-    .package(url: "https://github.com/ThorFuchs/Swift-MCPFS.git", exact: "1.0.0-rc.1"),
+    .package(url: "https://github.com/ThorFuchs/Swift-MCPFS.git", from: "1.0.0"),
 ],
 targets: [
     .target(name: "MyApp", dependencies: [
