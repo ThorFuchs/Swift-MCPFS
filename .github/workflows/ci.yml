@@ -1,0 +1,58 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  core-linux:
+    name: Core (Linux x86_64, Swift ${{ matrix.swift }}, ${{ matrix.config }})
+    runs-on: ubuntu-24.04
+    container: swift:${{ matrix.swift }}-noble
+    strategy:
+      fail-fast: false
+      matrix:
+        swift: ["6.2.3", "6.4.2"]
+        config: [debug, release]
+    steps:
+      - uses: actions/checkout@v4
+      - run: swift --version
+      - name: Build and test root package
+        run: swift test -c ${{ matrix.config }} --force-resolved-versions
+
+  core-macos:
+    name: Core (macOS)
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - run: swift --version
+      - name: Build and test root package (MCPFilesystem, MCPFilesystemHost)
+        run: swift test --force-resolved-versions
+
+  # MCPFilesystemSDK and MCPFilesystemRuntime still build against the retired
+  # Swift-MCP-SDK @832bab1 until phases M2/M3. Their committed Package.resolved
+  # holds the pins MCPFS was qualified with; --force-resolved-versions fails on drift.
+  pre-port-linux:
+    name: Pre-port ${{ matrix.package }} (Linux x86_64, Swift 6.4.2)
+    runs-on: ubuntu-24.04
+    container: swift:6.4.2-noble
+    strategy:
+      fail-fast: false
+      matrix:
+        package: [MCPFilesystemSDK, MCPFilesystemRuntime]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and test
+        working-directory: ${{ matrix.package }}
+        run: swift test --force-resolved-versions
+      - name: Lock unchanged
+        run: git diff --exit-code -- ${{ matrix.package }}/Package.resolved
