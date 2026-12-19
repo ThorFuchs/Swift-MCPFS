@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Security vulnerability
+    url: https://github.com/ThorFuchs/Swift-MCPFS/security/advisories/new
+    about: Report security problems privately, not as a public issue.
+  - name: Official Swift MCP SDK
+    url: https://github.com/modelcontextprotocol/swift-sdk/issues
+    about: Problems in the MCP client, server or transports of the official SDK belong there.
+  - name: Swift-MCP-Extensions
+    url: https://github.com/ThorFuchs/Swift-MCP-Extensions/issues
+    about: Problems in the AsyncHTTPClient transport and the other add-ons belong there.

@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- README: badges, an example tree, highlights, documentation index and related
+  projects. Code of Conduct, issue and pull request templates, CODEOWNERS and
+  Dependabot for GitHub Actions and Swift dependencies.
+
 ## 1.0.0 (2026-12-19)
 
 First stable release. The API is unchanged from 1.0.0-rc.1.

@@ -1,12 +1,67 @@
 # Swift-MCPFS
 
+[![CI](https://github.com/ThorFuchs/Swift-MCPFS/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/ThorFuchs/Swift-MCPFS/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/ThorFuchs/Swift-MCPFS?sort=semver)](https://github.com/ThorFuchs/Swift-MCPFS/releases)
+[![Swift 6.2+](https://img.shields.io/badge/Swift-6.2%2B-F05138?logo=swift&logoColor=white)](https://www.swift.org)
+[![Platforms](https://img.shields.io/badge/platforms-Linux%20%7C%20macOS%20%7C%20iOS-lightgrey)](#what-you-get)
+[![MCP](https://img.shields.io/badge/MCP-2025--11--25%20%7C%202026--07--28-blue)](https://modelcontextprotocol.io/specification)
+[![License](https://img.shields.io/github/license/ThorFuchs/Swift-MCPFS)](LICENSE)
+
 Mount the resources, tools and skills of [MCP](https://modelcontextprotocol.io)
 servers as a filesystem, in Swift. Built on the official
 [Swift MCP SDK](https://github.com/modelcontextprotocol/swift-sdk), with a Linux
-FUSE front end that needs no root and no libfuse. Apache-2.0.
+FUSE front end that needs no root and no libfuse.
 
-**Status: 1.0.0.** The public API follows semantic versioning: no breaking
-change before 2.0.
+```
+~/mcp/demo/
+├── resources/
+│   └── docs/guide/intro.md      ← docs://guide/intro.md, read on open
+├── skills/
+│   └── code-review/
+│       ├── SKILL.md
+│       └── references/checklist.md
+└── tools/
+    └── search                   ← the tool's definition; runs only if allowed
+```
+
+Any program that reads files (`cat`, `grep`, an editor, an agent's file tools)
+can then work with what an MCP server offers, without speaking MCP.
+
+**Status: 1.0.0.** The public API follows [semantic versioning](https://semver.org):
+no breaking change before 2.0. See [CHANGELOG.md](CHANGELOG.md).
+
+## Contents
+
+- [Highlights](#highlights)
+- [What you get](#what-you-get)
+- [Requirements](#requirements)
+- [Use it as a library](#use-it-as-a-library)
+- [Mount a server on Linux](#mount-a-server-on-linux)
+- [Documentation](#documentation)
+- [Build and test](#build-and-test)
+- [Related projects](#related-projects)
+- [History](#history)
+- [Contributing and security](#contributing-and-security)
+- [License](#license)
+
+## Highlights
+
+- **Official SDK.** Uses `MCP.Client` from the
+  [official Swift MCP SDK](https://github.com/modelcontextprotocol/swift-sdk) 1.x,
+  for both protocol eras: the 2025-11-25 handshake and the stateless
+  2026-07-28 revision.
+- **Safe by default.** Resources, tools and skills are each off until the host
+  enables them; a tool runs only if the host allows it by name, and a broker
+  mount never runs tools.
+- **Consistent reads.** The catalog is frozen at mount time and every open file
+  reads one immutable snapshot; caching is opt-in and follows the server's
+  resource watches.
+- **Rootless Linux mounts.** Its own FUSE 7.31 driver on an owned `/dev/fuse`
+  descriptor, mounted through the system's `fusermount3`; no libfuse and no
+  root.
+- **Documented and tested.** DocC for every public API, more than 200 tests
+  with over 90 % line coverage per module, CI on Linux x86_64 and ARM64 and on
+  macOS, including real kernel mounts.
 
 ## What you get
 
@@ -17,12 +72,9 @@ change before 2.0.
 | `MCPFilesystemHost` | macOS, iOS, Linux | Mount plans, the command-line grammar, HTTP admission and the mount lifecycle. |
 | `MCPFilesystemLinux` | Linux | FUSE 7.31 driver on an owned `/dev/fuse` descriptor, Linux view with `user.mcp.*` extended attributes, mounted-catalog search and tool invocation. |
 | `MCPFilesystemMountBroker` | Linux | One unprivileged foreground mount through the setuid `fusermount3` helper, with verified unmount. |
-| `MCPFilesystemRuntime` | Linux | Mounts HTTP servers end to end: `AsyncHTTPClientTransport` from [swift-mcp-extensions](https://github.com/ThorFuchs/swift-mcp-extensions), the official client and the FUSE driver. |
+| `MCPFilesystemRuntime` | Linux | Mounts HTTP servers end to end: `AsyncHTTPClientTransport` from [Swift-MCP-Extensions](https://github.com/ThorFuchs/Swift-MCP-Extensions), the official client and the FUSE driver. |
 | `swift-mcpfs-native` | Linux | The command line for all of the above. |
 | `swift-mcpfs` | macOS, iOS, Linux | The portable command line: `check`, `doctor` (Linux) and `help`. |
-
-Every public API is documented. Build the DocC archives with
-`Scripts/docs.sh` (warnings are errors).
 
 ## Requirements
 
@@ -93,6 +145,24 @@ servers under one mountpoint, watched and cached resources, and template
 grants. HTTPS is required except for literal loopback addresses. Tools are
 listed but never executed by a broker mount.
 
+## Documentation
+
+Every public declaration is documented, and each library has a DocC catalog
+with an overview and topic groups:
+
+| Library | Catalog |
+|---|---|
+| `MCPFilesystem` | [MCPFilesystem.docc](MCPFilesystem/Sources/MCPFilesystem/MCPFilesystem.docc) |
+| `MCPFilesystemSDK` | [MCPFilesystemSDK.docc](MCPFilesystemSDK/Sources/MCPFilesystemSDK/MCPFilesystemSDK.docc) |
+| `MCPFilesystemHost` | [MCPFilesystemHost.docc](MCPFilesystemHost/Sources/MCPFilesystemHost/MCPFilesystemHost.docc) |
+| `MCPFilesystemLinux` | [MCPFilesystemLinux.docc](MCPFilesystemLinux/Sources/MCPFilesystemLinux/MCPFilesystemLinux.docc) |
+| `MCPFilesystemMountBroker` | [MCPFilesystemMountBroker.docc](MCPFilesystemMountBroker/Sources/MCPFilesystemMountBroker/MCPFilesystemMountBroker.docc) |
+| `MCPFilesystemRuntime` | [MCPFilesystemRuntime.docc](MCPFilesystemRuntime/Sources/MCPFilesystemRuntime/MCPFilesystemRuntime.docc) |
+
+Build the archives locally with `Scripts/docs.sh` (all libraries, warnings are
+errors) or `Scripts/docs.sh MCPFilesystemSDK` (one library); they land in
+`.build/docs`.
+
 ## Build and test
 
 ```sh
@@ -100,8 +170,24 @@ swift test --force-resolved-versions
 ```
 
 `Package.resolved` is committed; `--force-resolved-versions` fails instead of
-drifting. The real-mount tests (`RealMountTests`) run only as a non-root user
-with `/dev/fuse`; CI runs them in a dedicated job.
+drifting. The real-mount tests (`RealMountTests`) need a non-root user,
+`/dev/fuse` and a private mount namespace; otherwise they skip and say why.
+[CONTRIBUTING.md](CONTRIBUTING.md#build-and-test) shows how to run them. CI
+runs them on x86_64 and ARM64.
+
+## Related projects
+
+- [modelcontextprotocol/swift-sdk](https://github.com/modelcontextprotocol/swift-sdk):
+  the official Swift SDK for the Model Context Protocol, which Swift-MCPFS
+  builds on.
+- [ThorFuchs/Swift-MCP-Extensions](https://github.com/ThorFuchs/Swift-MCP-Extensions):
+  add-ons for the official SDK (AsyncHTTPClient transport, Hummingbird HTTP
+  host, SQLite task store, observability, ServiceLifecycle, JSON Schema
+  validation). Swift-MCPFS uses its HTTP client transport.
+- [Model Context Protocol](https://modelcontextprotocol.io): the specification
+  and the [list of SDKs](https://modelcontextprotocol.io/docs/sdk).
+- [openai/mcpfs](https://github.com/openai/mcpfs): a Rust implementation of the
+  same idea, MCP servers as a read-only filesystem over FUSE or virtio-fs.
 
 ## History
 
@@ -114,7 +200,10 @@ this repository.
 
 ## Contributing and security
 
-See [CONTRIBUTING.md](CONTRIBUTING.md). Report vulnerabilities privately as
-described in [SECURITY.md](SECURITY.md).
+Issues and pull requests are welcome; see [CONTRIBUTING.md](CONTRIBUTING.md)
+and the [Code of Conduct](CODE_OF_CONDUCT.md). Report vulnerabilities
+privately as described in [SECURITY.md](SECURITY.md).
 
-See [CHANGELOG.md](CHANGELOG.md) for what changed in this release.
+## License
+
+Apache License 2.0. See [LICENSE](LICENSE).
