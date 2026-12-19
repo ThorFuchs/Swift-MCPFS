@@ -1,0 +1,38 @@
+{
+  "source": "https://github.com/openai/mcpfs",
+  "commit": "48b359f59fb58b7d679594d42dadaa205fd2e62c",
+  "tree": "7ace8418180bb80176659e8cd7c7913c61be76c0",
+  "mode": "STATIC_ONLY",
+  "files": {
+    "Cargo.toml": {
+      "blob": "1da45fdc22576b66bfc545a8b46e3f77ea0c4125",
+      "sha256": "1a9fc03b336ffa2aa2473b9703858c0ea0dfb9f6d0743dd0a19b901304d60be6",
+      "bytes": 842
+    },
+    "LICENSE": {
+      "blob": "d645695673349e3947e8e5ae42332d0ac3164cd7",
+      "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+      "bytes": 11358
+    },
+    "README.md": {
+      "blob": "7da8b1eb23195b003a140dea69f537be4ab2175c",
+      "sha256": "973f88ee58541ee4d427156a3deeb50c1fd7b33e2a353a8b5bf61f6a27ec04f5",
+      "bytes": 16930
+    },
+    "fusefs/src/main.rs": {
+      "blob": "8747837451a0f828d79b888ddac178cfc01a93bf",
+      "sha256": "ea126643070ee6959b2b3d487e5cd716964895a17abea9a794dd1e83d667711b",
+      "bytes": 1943
+    },
+    "src/main.rs": {
+      "blob": "15e0c705c9e868bb1bc35f79387e53cf79ab1f8d",
+      "sha256": "29624a0da0a0834b38976667604ad40bc0bfeb9e227e05daca4d5e01d98c6efd",
+      "bytes": 346
+    },
+    "vfs/src/cache.rs": {
+      "blob": "1af797eac730788edeacb5c9aa71b99c55897418",
+      "sha256": "616588bd2408b08089cf31492a725db582ea1d4acc28ee5ea8075855beb6cc05",
+      "bytes": 6009
+    }
+  }
+}
