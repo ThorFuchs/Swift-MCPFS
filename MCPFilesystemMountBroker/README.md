@@ -1,38 +1,15 @@
-# P01-B2-B — Linux mount broker and foreground runtime
+# MCPFilesystemMountBroker
 
-Refs #86, #88, #90; STDIO prerequisite #89 remains open. **SOURCE_CANDIDATE / BROKER_CONTROL_PASS / NATIVE_SDK_AND_PHYSICAL_MOUNT_NOT_RUN / REVIEW_REQUIRED / RELEASE_NOT_ADMITTED.** Base `edf757a9182d42d33fc9f458e9da4c0e47c426c5` / `9d3d2ff52c198bb5f1a0b68a042f936358daf8f7`. Independent Linux package with a small C system boundary and existing host dependency. No root manifest, dependency pin, SDK transport, D5, CI or RC1 changes.
+One unprivileged foreground mount through the setuid `fusermount3` helper, with verified unmount.
 
-## Ownership and security contract
+Platforms: Linux.
 
-- Non-root, matching real/effective UID/GID. Fixed `/usr/bin/fusermount3` must be a regular executable with trusted root-owned, non-group/other-writable ancestry. No PATH resolution, shell, ambient credential environment, arbitrary options, auto-unmount, forced/lazy unmount or arbitrary PID operations. The helper is an OS trust dependency; its native version/security admission remains open.
-- Absolute ASCII paths with restricted components. Descriptor walk with no symlinks, root/current-UID ownership, no group/other writable ancestor except a root-owned sticky directory; immediate parent and original empty leaf must be owned by the current UID with exact 0700. Pin mount namespace, parent and leaf; compare parent device/inode and statx mount ID. Reject a preexisting mount at/below the leaf, parent/leaf replacement, and shared/slave propagation. Path checks are observations under a trusted, responsive local filesystem and stable namespace, not general protection against same-UID/root actors or hostile ACLs/filesystem/namespace administrators. No privileged namespace setup is performed.
-- After complete SDK catalog and view construction, invoke one trusted helper with fixed `ro,nosuid,nodev,noexec,default_permissions,fsname=mcpfs-<generation>` options. `posix_spawn` actions redirect stdio and close all inherited fds except the one SCM_RIGHTS channel. Use a fixed minimal environment (no parent secrets). Require joined exit 0, exactly one SCM_RIGHTS descriptor with CLOEXEC, no ancillary truncation/extra payload, an actual read-write `/dev/fuse` device identity, and a new unique mountinfo record with exact path, source, FUSE type, parent ID, UID/GID and required options. Descriptor and mount record are correlated through the trusted helper invocation, not an independently proven device-connection ID. Helper deadline 15 seconds, owned unreaped child kill/reap grace 2 seconds on timeout; inability to join is HOLD, not a hard guarantee against uninterruptible kernel work.
-- Transfer the device once to the existing driver. On cancellation/failure, use existing MountGeneration retire/close/join/finalize; on a failed handoff close unconsumed device first and reconcile any admitted mount. Finalize only an exact observed identity, no guessing, and require absent ID/source/path plus original uncovered leaf identity afterwards. If identity cannot be proved, helper cannot join, or unmount fails, retain HOLD; no blind or repeated cleanup. An already-removed owned mount is accepted only with no residual/replacement identity and original leaf. `statx`, proc mountinfo and directory inspections do not establish atomic kernel conditional unmount. Same-UID/root trust and nonpropagating parent are deliberate initial limits.
-- New experimental `swift-mcpfs-native` CLI is a source candidate requiring `mount --experimental-native`. A lock-free signal latch handles SIGINT/SIGTERM in this dedicated process; the awaited runtime task is cancelled, then joined. No arbitrary path-based unmount command or daemon. Exit 130 for clean cancellation, 74 for lifecycle HOLD, 65 for admission HOLD, 64 for invalid configuration, 69 for unavailable command. No executable tool helper, STDIO, TLS/security or reference parity admission here. Existing portable check/doctor binary unchanged. Explicit native opt-in is not release admission.
+- Sources: [`Sources/MCPFilesystemMountBroker`](Sources/MCPFilesystemMountBroker)
+- Tests: [`Tests`](Tests)
+- Reference documentation: the DocC catalog in
+  [`Sources/MCPFilesystemMountBroker/MCPFilesystemMountBroker.docc`](Sources/MCPFilesystemMountBroker/MCPFilesystemMountBroker.docc); build it with
+  `Scripts/docs.sh MCPFilesystemMountBroker` from the repository root.
 
-## Local verification and limitations
-
-Debian 13, Linux x86_64, Swift 6.2.1, Swift mode 6. From this package: `swift test --jobs 2` and `swift test -c release --jobs 2`, 10 functions/25 cases each; identical compiled tests under UID 1000, both PASS. C shim and test-only helper compiled with `cc -std=c11 -O2 -Wall -Wextra -Werror` (include `Sources/CMCPFSMountBroker/include`), actual posix_spawn/SCM_RIGHTS/FD closure and env/FD canaries, timeout/join, malformed/truncated/duplicate receipts, signal latch; 12 cases as root and UID 1000. No actual mount helper or /dev/fuse. Host regression Debug/Release 39 functions/78 cases each. Total 280 final case executions. Initial unprivileged C launch refused due to permissions of temporary test directory; corrected only the generated test directory and reran. First host Release interrupted by local tool window, final identical-source rerun PASS. Logs retained. New 6.4 runtime manifest/CLI/qualification fixture frontend parsed only; Python qualification AST parsed only. Actual native graph/build/link, four physical cases, TLS, executable tools and security review NOT_RUN. Local reconstruction of retained source from B2-A, not full checkout; exact Git blob verification.
-
-## Operator entry (native gates, not run)
-
-Confirm exact candidate checkout/tree, clean worktree, non-root Linux ARM64/x86_64 with Swift 6.4.2, actual /dev/fuse and reviewed `/usr/bin/fusermount3`, private/nonpropagating parent (`findmnt -no PROPAGATION -T /tmp`), host window, free storage and no overlapping jobs. If host or graph is ineligible, HOLD; do not make privileged host changes automatically. Use a disposable checkout, external scratch and the admitted 27-pin SDK graph (copy root Package.resolved into independent runtime consumer only in the disposable checkout and `--force-resolved-versions`; verify every actual pin and checkout). Run broker/host tests and RuntimeBindingTests in both configurations, then build `swift-mcpfs-native` and `mcpfs-runtime-http-fixture` with the same exact graph and record binary SHA-256. No hidden fixtures or alternate engines in the runtime. Physical runner requires explicit `--execute --host-window-confirmed`, exact binary hashes and fresh evidence directory; four actual loopback SDK HTTP JSON/SSE × SIGINT/SIGTERM mounts, exact file bytes, provider reads=1/calls=0, joined receipt and absence of mount identity. Runner uses only owned process IDs and retains failures/residual mountpoint without guessed unmount. Use the actual runner, not simulated mountinfo, for physical admission.
-
-Example from the disposable checkout (RUN is a new operator-owned external run directory):
-
-```sh
-R=Experimental/MCPFilesystemRuntime
-cp Package.resolved "$R/Package.resolved"
-swift test --package-path "$R" --scratch-path "$RUN/scratch" --force-resolved-versions --jobs 2
-swift test --package-path "$R" --scratch-path "$RUN/scratch" --force-resolved-versions -c release --jobs 2
-swift build --package-path "$R" --scratch-path "$RUN/scratch" --force-resolved-versions -c release --jobs 2 --product swift-mcpfs-native
-swift build --package-path "$R" --scratch-path "$RUN/scratch" --force-resolved-versions -c release --jobs 2 --product mcpfs-runtime-http-fixture
-BIN=$(swift build --package-path "$R" --scratch-path "$RUN/scratch" --force-resolved-versions -c release --show-bin-path)
-BIN=$(realpath "$BIN")
-python3 -B "$R/Tools/qualify-foreground.py" --execute --host-window-confirmed \
-  --runtime "$BIN/swift-mcpfs-native" --runtime-sha256 "$(sha256sum "$BIN/swift-mcpfs-native" | cut -d' ' -f1)" \
-  --fixture "$BIN/mcpfs-runtime-http-fixture" --fixture-sha256 "$(sha256sum "$BIN/mcpfs-runtime-http-fixture" | cut -d' ' -f1)" \
-  --evidence-dir "$RUN/foreground"
-```
-
-Only after independent source/security review and exact native return: admit the narrow HTTP read-only foreground scope, then extend executable helper admission, STDIO (#89), multiple physical architectures and broader compatibility. No merge, tag, publication or manual workflow dispatch.
+See the [repository README](../README.md) for installation, usage and the
+Linux mount quick start. The notes and scripts this module had before 1.0 are
+kept in [`Docs/History/MCPFilesystemMountBroker`](../Docs/History/MCPFilesystemMountBroker).

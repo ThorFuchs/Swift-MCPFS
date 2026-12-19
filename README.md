@@ -107,9 +107,15 @@ with `/dev/fuse`; CI runs them in a dedicated job.
 ## History
 
 The code started in `ThorFuchs/Swift-MCP-SDK` under `Experimental/` and was
-imported here with its history.
-[Docs/PROVENANCE-commit-map.txt](Docs/PROVENANCE-commit-map.txt) maps the old
-commit ids, which the R1–R3 qualification evidence cites, to the ids in this
-repository. The scripts under `MCPFilesystemRuntime/Tools/` are that campaign's
-record and still use its paths; they are rebased for the 1.0.0 operator runs.
+imported here with its history. [Docs/History](Docs/History) keeps that
+campaign's notes and qualification scripts, and
+[PROVENANCE-commit-map.txt](Docs/History/PROVENANCE-commit-map.txt) maps the
+old commit ids, which the R1–R3 qualification evidence cites, to the ids in
+this repository.
+
+## Contributing and security
+
+See [CONTRIBUTING.md](CONTRIBUTING.md). Report vulnerabilities privately as
+described in [SECURITY.md](SECURITY.md).
+
 See [CHANGELOG.md](CHANGELOG.md) for what changed in this release.

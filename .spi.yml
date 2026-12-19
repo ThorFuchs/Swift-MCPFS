@@ -1,0 +1,12 @@
+version: 1
+builder:
+  configs:
+    - documentation_targets:
+        - MCPFilesystem
+        - MCPFilesystemSDK
+        - MCPFilesystemHost
+    - platform: linux
+      documentation_targets:
+        - MCPFilesystemLinux
+        - MCPFilesystemMountBroker
+        - MCPFilesystemRuntime
