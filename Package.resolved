@@ -1,5 +1,5 @@
 {
-  "originHash" : "a70d16a28143991544b4c4dcbb03fcd8ce8212ac8c826c17cc6e0e313cb45815",
+  "originHash" : "7c3ba7dfc634e953b7b746a95cc6adc1fdda133a419cc8c2bf09294c47a74419",
   "pins" : [
     {
       "identity" : "async-http-client",
@@ -132,7 +132,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/ThorFuchs/swift-mcp-extensions.git",
       "state" : {
-        "revision" : "8070accc5382fb37eede8be43dc6dca8e4b4f121"
+        "revision" : "8070accc5382fb37eede8be43dc6dca8e4b4f121",
+        "version" : "0.1.0"
       }
     },
     {

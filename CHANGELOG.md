@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.0.0-rc.1 (unreleased)
+## 1.0.0-rc.1 (2026-12-19)
 
 First release candidate of Swift-MCPFS as its own package, built on the
 official [Swift MCP SDK](https://github.com/modelcontextprotocol/swift-sdk) 1.0.
@@ -13,7 +13,7 @@ official [Swift MCP SDK](https://github.com/modelcontextprotocol/swift-sdk) 1.0.
   handshake (`resources/subscribe`) and the stateless 2026-07-28 revision
   (`subscriptions/listen`).
 - **MCPFilesystemRuntime** connects with `AsyncHTTPClientTransport` from
-  swift-mcp-extensions and the official client, one owned HTTP client per
+  swift-mcp-extensions 0.1 and the official client, one owned HTTP client per
   server, no redirects and no proxy.
 - One root `Package.swift` (Swift tools 6.2) builds every product; the
   per-package manifests are gone. `Package.resolved` is committed.
