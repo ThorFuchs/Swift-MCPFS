@@ -57,8 +57,9 @@ jobs:
         package: [MCPFilesystemSDK, MCPFilesystemRuntime]
     steps:
       - uses: actions/checkout@v4
-      - name: Build and test
+      - name: Build and test, lock must stay unchanged
         working-directory: ${{ matrix.package }}
-        run: swift test --force-resolved-versions
-      - name: Lock unchanged
-        run: git diff --exit-code -- ${{ matrix.package }}/Package.resolved
+        run: |
+          sha256sum Package.resolved > /tmp/lock.sha256
+          swift test --force-resolved-versions
+          sha256sum -c /tmp/lock.sha256
