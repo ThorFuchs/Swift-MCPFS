@@ -3,11 +3,8 @@
 //
 // Swift-MCPFS root manifest (phase M0). It replaces the per-package manifests of
 // the four core packages that came over from Swift-MCP-SDK `Experimental/`.
-// The core never imports an MCP SDK.
-//
-// MCPFilesystemSDK/ and MCPFilesystemRuntime/ keep their own pre-port manifests
-// until phases M2/M3 move them onto the official `MCP` product. They are not
-// part of this package yet.
+// The four core packages never import an MCP SDK. Only the adapter
+// (MCPFilesystemSDK) and the Linux runtime use the official `MCP` product.
 import PackageDescription
 
 let package = Package(
@@ -17,6 +14,11 @@ let package = Package(
         .library(name: "MCPFilesystem", targets: ["MCPFilesystem"]),
         .library(name: "MCPFilesystemHost", targets: ["MCPFilesystemHost"]),
         .executable(name: "swift-mcpfs", targets: ["SwiftMCPFS"]),
+        .library(name: "MCPFilesystemSDK", targets: ["MCPFilesystemSDK"]),
+    ],
+    dependencies: [
+        .package(url: "https://github.com/modelcontextprotocol/swift-sdk.git", .upToNextMajor(from: "1.0.0")),
+        .package(url: "https://github.com/apple/swift-crypto.git", "4.0.0"..<"6.0.0"),
     ],
     targets: [
         .target(name: "MCPFilesystem", path: "MCPFilesystem/Sources/MCPFilesystem"),
@@ -28,6 +30,15 @@ let package = Package(
                           path: "MCPFilesystemHost/Sources/SwiftMCPFS"),
         .testTarget(name: "MCPFilesystemHostTests", dependencies: ["MCPFilesystemHost"],
                     path: "MCPFilesystemHost/Tests/MCPFilesystemHostTests"),
+
+        .target(name: "MCPFilesystemSDK", dependencies: [
+                    "MCPFilesystem",
+                    .product(name: "MCP", package: "swift-sdk"),
+                    .product(name: "Crypto", package: "swift-crypto", condition: .when(platforms: [.linux])),
+                ], path: "MCPFilesystemSDK/Sources/MCPFilesystemSDK"),
+        .testTarget(name: "MCPFilesystemSDKTests",
+                    dependencies: ["MCPFilesystemSDK", "MCPFilesystem", .product(name: "MCP", package: "swift-sdk")],
+                    path: "MCPFilesystemSDK/Tests/MCPFilesystemSDKTests"),
     ],
     swiftLanguageModes: [.v6]
 )
