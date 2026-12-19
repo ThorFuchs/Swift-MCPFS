@@ -8,36 +8,76 @@ public enum PlanError: String, Error, Equatable, Sendable {
     case invalidToolPolicy, duplicateOption, invalidResourcePolicy
 }
 
+/// A validated mount configuration: one mountpoint and its servers.
 public struct MountPlan: Sendable {
+    /// Resource options of one server, beyond the defaults.
     public struct ResourceFeatures: Sendable {
-        public enum Representation: String, Sendable { case exactSingle, orderedContents, validatedEnvelope }
-        public struct Binding: Sendable {
-            public let template: String, uri: String, variable: String, value: String
+        /// How a resource read becomes file bytes.
+        public enum Representation: String, Sendable {
+            /// Exactly one content part, as its raw bytes.
+            case exactSingle
+            /// All content parts, as an ordered JSON document.
+            case orderedContents
+            /// The whole validated read result, as JSON.
+            case validatedEnvelope
         }
+        /// One concrete resource granted from a resource template.
+        public struct Binding: Sendable {
+            /// The URI template.
+            public let template: String
+            /// The URI that the template expands to.
+            public let uri: String
+            /// The template variable that is bound.
+            public let variable: String
+            /// The variable's value.
+            public let value: String
+        }
+        /// How resource reads become file bytes.
         public var representation: Representation = .exactSingle
+        /// Concrete resources granted from templates.
         public var bindings: [Binding] = []
+        /// Resource URIs to watch for updates.
         public var watchURIs: [String] = []
+        /// Whether to watch for resource catalog changes.
         public var watchCatalog = false
+        /// The longest a watched resource may be cached, in milliseconds.
         public var cacheMilliseconds: Int64? = nil
+        /// Whether skills that change between reads are projected.
         public var dynamicSkills = false
+        /// Whether every option has its default value.
         public var isDefault: Bool { representation == .exactSingle && bindings.isEmpty && watchURIs.isEmpty && !watchCatalog && cacheMilliseconds == nil && !dynamicSkills }
     }
+    /// One MCP server of the plan.
     public struct Server: Sendable {
+        /// How to reach the server.
         public enum Endpoint: Sendable {
+            /// A Streamable HTTP endpoint, with the name of the environment
+            /// variable that holds its bearer token, if any.
             case http(url: String, bearerTokenEnvironment: String?)
+            /// A server process started with this argument vector.
             case stdio(argv: [String])
         }
+        /// The server's mount name, unique in the plan.
         public let name: String
+        /// How to reach the server.
         public let endpoint: Endpoint
+        /// Whether resources are projected.
         public let resources: Bool
+        /// Whether skills are projected.
         public let skills: Bool
+        /// Whether tools are projected.
         public let tools: Bool
+        /// Whether projected tools may be executed.
         public let executableTools: Bool
+        /// The UTF-8 names of the tools that may be executed.
         public let allowedTools: Set<Data>
+        /// Resource options beyond the defaults.
         public let resourceFeatures: ResourceFeatures
     }
 
+    /// The absolute path of the mountpoint.
     public let mountpoint: String
+    /// The servers, in command-line order.
     public let servers: [Server]
     /// A required future host contract, not evidence that these options were mounted.
     public static let requiredMountOptions = ["ro", "nosuid", "nodev", "default_permissions"]

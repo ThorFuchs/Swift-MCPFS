@@ -15,8 +15,14 @@ public enum MCPFilesystemRuntimeVersion {
     public static let current = "1.0.0-rc.1"
 }
 
+/// Why ``LinuxHTTPMountRuntime`` refused to start a mount generation.
 public enum RuntimeBindingError: Error, Equatable, Sendable {
-    case privilegedIdentity, toolHelperNotAdmitted, inconsistentPlan
+    /// The process runs as root or with differing real and effective IDs.
+    case privilegedIdentity
+    /// The plan exposes executable tools but no admitted tool helper was given.
+    case toolHelperNotAdmitted
+    /// The plan, its resource options or the discovered mounts disagree.
+    case inconsistentPlan
 }
 
 /// Transfer from an independently trusted Linux mount owner. This is custody,
@@ -26,9 +32,12 @@ public enum RuntimeBindingError: Error, Equatable, Sendable {
 /// owner retains responsibility for any partial acquisition. No path-based
 /// unmount fallback is provided by this library.
 public struct LinuxMountHandoff: Sendable {
+    /// The FUSE device descriptor that the driver adopts.
     public let descriptor: LinuxOwnedDescriptor
+    /// Removes the mount after the driver has joined.
     public let finalize: @Sendable () async throws -> Void
 
+    /// Creates a handoff from the mount owner's descriptor and finalizer.
     public init(descriptor: LinuxOwnedDescriptor,
                 finalize: @escaping @Sendable () async throws -> Void) {
         self.descriptor = descriptor; self.finalize = finalize

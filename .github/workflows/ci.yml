@@ -35,6 +35,26 @@ jobs:
           swift test -c ${{ matrix.config }} --force-resolved-versions
           sha256sum -c /tmp/lock.sha256
 
+  # RealMountTests mount through the kernel with the mount broker and the
+  # setuid fusermount3 helper. They need a non-root user and /dev/fuse, so they
+  # are skipped in the root jobs above and run here.
+  real-mount-linux:
+    name: Real FUSE mount (Linux x86_64, Swift 6.2.3, non-root)
+    runs-on: ubuntu-24.04
+    container:
+      image: swift:6.2.3-noble
+      options: --device /dev/fuse --cap-add SYS_ADMIN --security-opt apparmor:unconfined
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install fuse3 and create a test user
+        run: |
+          apt-get update -q && apt-get install -yq fuse3
+          chmod 666 /dev/fuse
+          useradd -m mcpfs
+          chown -R mcpfs "$GITHUB_WORKSPACE"
+      - name: Mount, serve and unmount through the kernel
+        run: su mcpfs -c "MCPFS_REQUIRE_REAL_MOUNT=1 swift test --force-resolved-versions --filter 'RealMount|realMount'"
+
   core-macos:
     name: Core (macOS)
     runs-on: macos-15

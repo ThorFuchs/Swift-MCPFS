@@ -3,8 +3,16 @@
 import Glibc
 import Synchronization
 
+/// Why a descriptor operation failed.
 public enum OwnedDescriptorError: Error, Equatable, Sendable {
-    case invalidDescriptor, closeOnExecFailed, alreadyConsumed, closeFailed
+    /// The descriptor is below 3 or not open.
+    case invalidDescriptor
+    /// Setting close-on-exec failed; the descriptor was closed.
+    case closeOnExecFailed
+    /// The descriptor was already taken or closed.
+    case alreadyConsumed
+    /// Closing the descriptor failed; it is not retried.
+    case closeFailed
 }
 
 /// Owns an exclusively transferred fd >= 3, not a borrowed descriptor.
@@ -14,6 +22,7 @@ public enum OwnedDescriptorError: Error, Equatable, Sendable {
 public final class LinuxOwnedDescriptor: Sendable {
     private let owned: Mutex<Int32?>
 
+    /// Takes ownership of `fd` and sets close-on-exec.
     public init(adopting fd: Int32) throws {
         guard fd >= 3 else { throw OwnedDescriptorError.invalidDescriptor }
         let flags = fcntl(fd, F_GETFD)
@@ -27,6 +36,8 @@ public final class LinuxOwnedDescriptor: Sendable {
 
     deinit { owned.withLock { fd in if let fd { _ = Glibc.close(fd) } } }
 
+    /// Transfers the descriptor to the caller, exactly once.
+    /// - Throws: ``OwnedDescriptorError/alreadyConsumed`` on a second call.
     public func take() throws -> Int32 {
         try owned.withLock { fd in
             guard let value = fd else { throw OwnedDescriptorError.alreadyConsumed }

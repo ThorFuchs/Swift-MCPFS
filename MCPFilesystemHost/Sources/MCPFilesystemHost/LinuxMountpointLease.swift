@@ -2,8 +2,20 @@
 #if os(Linux)
 import Glibc
 
+/// Why a mountpoint was refused.
 public enum MountpointError: String, Error, Equatable, Sendable {
-    case invalidPath, inaccessible, notPrivate, notEmpty, identityChanged, inspectionFailed
+    /// The path is not an absolute, clean path.
+    case invalidPath
+    /// A component could not be opened without following a symbolic link.
+    case inaccessible
+    /// The directory is not owned by the caller with owner-only permissions.
+    case notPrivate
+    /// The directory is not empty.
+    case notEmpty
+    /// The directory changed after it was pinned.
+    case identityChanged
+    /// Inspecting the directory failed.
+    case inspectionFailed
 }
 
 /// Non-Sendable, descriptor-owned Linux preflight. Walk every component with
@@ -15,6 +27,8 @@ public final class LinuxMountpointLease {
     private let path: String
     private let device: dev_t, inode: ino_t
 
+    /// Opens and checks the plan's mountpoint, keeping it pinned.
+    /// - Throws: ``MountpointError``.
     public init(plan: MountPlan) throws {
         let fd = try Self.openDirectory(plan.mountpoint)
         do {

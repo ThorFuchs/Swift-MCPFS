@@ -94,7 +94,7 @@ package.targets += [
                       path: "MCPFilesystemRuntime/Sources/SwiftMCPFSNative"),
     .testTarget(name: "MCPFilesystemRuntimeTests", dependencies: [
                     "MCPFilesystemRuntime", "MCPFilesystemSDK", "MCPFilesystemHost", "MCPFilesystem",
-                    "MCPFilesystemLinux",
+                    "MCPFilesystemLinux", "MCPFilesystemMountBroker",
                     .product(name: "MCP", package: "swift-sdk"),
                     .product(name: "MCPAsyncHTTPClientTransport", package: "swift-mcp-extensions"),
                     .product(name: "MCPHTTPEndpoint", package: "swift-mcp-extensions"),

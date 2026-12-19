@@ -2,29 +2,82 @@
 import Foundation
 
 /// Shared experimental CLI grammar. Neither parsing nor help has side effects.
-public enum CLIProfile: Sendable { case portable, native }
+public enum CLIProfile: Sendable {
+    /// The portable command set: no mounting.
+    case portable
+    /// The native Linux command set, including `mount`.
+    case native
+}
+
+/// A command that has its own help page.
 public enum CLITopic: String, Sendable, CaseIterable {
     case check, doctor, mount, unmount, invoke, search, inspect
 }
+
+/// A request to invoke a mounted tool file.
 public struct InvocationRequest: Sendable {
+    /// The absolute path of the tool file.
     public let path: String
+    /// Where the JSON arguments come from.
     public let input: InvocationInput
 }
+
+/// Which kind of entry a search returns.
 public enum SearchKind: String, Sendable, CaseIterable { case resource, tool, skill }
+
+/// A request to search a mounted catalog.
 public struct MountedSearchRequest: Sendable {
+    /// The mountpoint to search.
     public let mountpoint: String
+    /// The text to match against paths, keys, names and descriptions.
     public let query: String
+    /// Only entries of this kind, or all kinds when `nil`.
     public let kind: SearchKind?
+    /// The most entries to return.
     public let limit: Int
 }
+
+/// What a parsed command line asks the CLI to do.
 public enum CLIAction: Sendable {
-    case help(CLITopic?), check(MountPlan), doctor(MountPlan), mount(MountPlan)
-    case invoke(InvocationRequest), search(MountedSearchRequest), inspect(String), toolHelp(String)
+    /// Show help, for one command or for all.
+    case help(CLITopic?)
+    /// Validate a plan without side effects.
+    case check(MountPlan)
+    /// Validate a plan and check the host environment.
+    case doctor(MountPlan)
+    /// Mount a plan in the foreground.
+    case mount(MountPlan)
+    /// Invoke a mounted tool file.
+    case invoke(InvocationRequest)
+    /// Search a mounted catalog.
+    case search(MountedSearchRequest)
+    /// Show the metadata of one mounted file.
+    case inspect(String)
+    /// Show the help text of one mounted tool.
+    case toolHelp(String)
 }
+
+/// Why a command line was refused.
 public enum CLIError: Error, Equatable, Sendable {
-    case missingCommand, invalidCommand, unavailable, mountOptInRequired, invalidPlan(PlanError)
-    case invalidPath, invalidInvocation(InvocationInputError), invalidSearch
+    /// No command was given.
+    case missingCommand
+    /// The command or its arguments are not recognized.
+    case invalidCommand
+    /// The command is not available in this profile, or not at all (`unmount`).
+    case unavailable
+    /// `mount` needs its explicit opt-in flag.
+    case mountOptInRequired
+    /// The mount plan is invalid.
+    case invalidPlan(PlanError)
+    /// The path is not acceptable.
+    case invalidPath
+    /// The tool arguments are invalid.
+    case invalidInvocation(InvocationInputError)
+    /// The search arguments are invalid.
+    case invalidSearch
 }
+
+/// Parses MCPFS command lines and renders help and receipts.
 public enum CommandSurface {
     /// Help is recognized only as an exact command form; literal STDIO argv
     /// after a plan separator never becomes CLI help or another host command.
@@ -108,6 +161,7 @@ public enum CommandSurface {
         return .init(mountpoint: path, query: args[1], kind: kind, limit: limit)
     }
 
+    /// Returns the help text for a profile, for one command or for all.
     public static func usage(profile: CLIProfile, topic: CLITopic? = nil) -> String {
         let native = profile == .native
         let name = native ? "swift-mcpfs-native" : "swift-mcpfs"
@@ -183,6 +237,7 @@ public enum CommandSurface {
         }
     }
 
+    /// Returns the one-line receipt that `check` prints for a valid plan.
     public static func checkReceipt(_ plan: MountPlan) -> String {
         "CONFIGURATION_VALID: \(plan.servers.count) server(s); runtime admission NOT_RUN"
     }

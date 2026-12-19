@@ -16,14 +16,25 @@ public actor FuseSession {
     private let sink: @Sendable (Data) throws -> Void
     private var state = State.awaitingInit, active: [UInt64: Work] = [:]
     private var failure: LinuxFailure?, shutdownTask: Task<Void, Never>?
+    /// Whether `FUSE_INIT` completed.
     public private(set) var negotiated = false
+    /// Whether the kernel sent `FUSE_DESTROY`.
     public private(set) var destroyed = false
+    /// Creates a session.
+    ///
+    /// - Parameters:
+    ///   - view: The filesystem view to serve.
+    ///   - owner: The only user ID whose requests are answered.
+    ///   - maximumRequests: Concurrent operations, 1 to 64.
+    ///   - sink: Writes one reply packet. A failed write is never retried.
     public init(view: LinuxFilesystemView, owner: UInt32, maximumRequests: Int = 16,
                 sink: @escaping @Sendable (Data) throws -> Void) throws {
         guard (1...64).contains(maximumRequests) else { throw LinuxFailure(EINVAL) }
         self.view = view; self.owner = owner; maximum = maximumRequests; self.sink = sink
     }
+    /// Whether the session still accepts packets.
     public var accepting: Bool { state == .awaitingInit || state == .ready }
+    /// The number of operations still running.
     public var outstanding: Int { active.count }
     private func stop(_ error: LinuxFailure? = nil) {
         if let error, failure == nil { failure = error }
@@ -39,6 +50,9 @@ public actor FuseSession {
             if error.errno != ENOENT { stop(error) }; return false
         }
     }
+    /// Accepts one packet read from the kernel and starts its operation.
+    /// - Throws: ``LinuxFailure`` when the packet is malformed or the session
+    ///   no longer accepts packets.
     public func accept(_ packet: Data) throws {
         guard accepting else { throw LinuxFailure(ENODEV) }
         do {

@@ -7,7 +7,9 @@ import MCPFilesystem
 /// Positive errno at the low-level adapter boundary. The eventual FUSE driver
 /// owns request correlation and conversion to negative kernel reply errors.
 public struct LinuxFailure: Error, Equatable, Sendable {
+    /// The positive `errno` value.
     public let errno: Int32
+    /// Creates a failure with a positive `errno` value.
     public init(_ errno: Int32) { self.errno = errno }
     static func translate(_ error: any Error) -> Self {
         if let failure = error as? Self { return failure }
@@ -37,20 +39,40 @@ public struct LinuxFailure: Error, Equatable, Sendable {
     }
 }
 
+/// The `stat` attributes of one node of a ``LinuxFilesystemView``.
 public struct LinuxAttributes: Equatable, Sendable {
-    public let inode: UInt64, size: UInt64
-    public let mode: UInt32, links: UInt32, uid: UInt32, gid: UInt32
+    /// The node's inode number. ``LinuxFilesystemView/root`` is the root.
+    public let inode: UInt64
+    /// The size in bytes; `0` while ``sizeKnown`` is false.
+    public let size: UInt64
+    /// The file type and permission bits. Everything is read-only for the owner.
+    public let mode: UInt32
+    /// The number of hard links.
+    public let links: UInt32
+    /// The owning user ID.
+    public let uid: UInt32
+    /// The owning group ID.
+    public let gid: UInt32
     /// False until a resource has been opened. A zero size can also be known.
     public let sizeKnown: Bool
 }
 
+/// The ioctl command numbers of a tool file. A client appends argument
+/// frames, runs the tool once, then reads result frames.
 public enum LinuxIOCTL {
+    /// Appends one frame of JSON arguments.
     public static let append = mcpfs_append_command()
+    /// Runs the tool with the appended arguments. At most once per open file.
     public static let run = mcpfs_run_command()
+    /// Reads the next result frame.
     public static let next = mcpfs_next_command()
 }
+
+/// The reply to one tool-file ioctl.
 public struct LinuxIOCTLReply: Equatable, Sendable {
+    /// The ioctl's return value.
     public let result: Int32
+    /// The output frame: empty, or exactly 4096 bytes for ``LinuxIOCTL/next``.
     public let output: Data
 }
 
@@ -59,6 +81,7 @@ public struct LinuxIOCTLReply: Equatable, Sendable {
 /// The tree is frozen. Every alias of one file shares its inode, but directories
 /// have their own parents. No backend requests during catalog construction.
 public actor LinuxFilesystemView {
+    /// The inode number of the root directory.
     public static let root: UInt64 = 1
     private struct Identity: Hashable {
         let mount: String, kind: String, key: Data
@@ -171,6 +194,8 @@ public actor LinuxFilesystemView {
         guard handles.count < maximumHandles - pending, next < UInt64.max else { throw LinuxFailure(EMFILE) }
         next += 1; return next
     }
+    /// Returns the inode of `name` in the directory `parent`.
+    /// - Throws: ``LinuxFailure`` with `ENOENT` or `ENOTDIR`.
     public func lookup(parent: UInt64, name: String) throws -> UInt64 {
         let n = try directory(parent)
         if name == "." { return parent }; if name == ".." { return n.parent }
@@ -199,6 +224,8 @@ public actor LinuxFilesystemView {
         }
         return names.sorted()
     }
+    /// Returns the value of one `user.mcp.*` extended attribute (at most 64 KiB).
+    /// - Throws: ``LinuxFailure`` with `ENODATA` when the node has no such attribute.
     public func extendedAttribute(_ ino: UInt64, name: String) throws -> Data {
         let n = try node(ino)
         guard try extendedAttributeNames(ino).contains(name) else { throw LinuxFailure(ENODATA) }
@@ -226,6 +253,8 @@ public actor LinuxFilesystemView {
         guard bytes.count <= 65_536 else { throw LinuxFailure(E2BIG) }
         return bytes
     }
+    /// Returns the attributes of a node. With an open `handle`, the size is the
+    /// size of that handle's snapshot.
     public func attributes(_ ino: UInt64, handle: UInt64? = nil) throws -> LinuxAttributes {
         let n = try node(ino), dir = n.descriptor.entry.kind == .directory
         let projected = script(n)
@@ -238,6 +267,7 @@ public actor LinuxFilesystemView {
         return .init(inode: ino, size: UInt64(size ?? 0), mode: dir ? 0o40500 : projected == nil ? 0o100400 : 0o100500,
                      links: n.links, uid: uid, gid: gid, sizeKnown: size != nil)
     }
+    /// Opens a directory and returns a handle for listing it.
     public func openDirectory(_ ino: UInt64) throws -> UInt64 {
         _ = try directory(ino); let fh = try reserve(); handles[fh] = .directory(inode: ino); return fh
     }
@@ -270,10 +300,15 @@ public actor LinuxFilesystemView {
         }
         return result
     }
+    /// Releases a handle from ``openDirectory(_:)``.
     public func releaseDirectory(_ ino: UInt64, handle: UInt64) throws {
         try live(); guard case .directory(let bound)? = handles[handle], bound == ino else { throw LinuxFailure(EBADF) }
         handles.removeValue(forKey: handle)
     }
+    /// Opens a file read-only and returns a handle. Opening a resource or skill
+    /// file reads one snapshot from the server; every read of the handle sees
+    /// that snapshot.
+    /// - Throws: ``LinuxFailure``; any write flag is refused.
     public func open(_ ino: UInt64, flags: Int32 = O_RDONLY) async throws -> UInt64 {
         do {
             let n = try node(ino)
@@ -297,6 +332,7 @@ public actor LinuxFilesystemView {
             }
         } catch { throw LinuxFailure.translate(error) }
     }
+    /// Reads up to `count` bytes at `offset` from an open handle's snapshot.
     public func read(_ ino: UInt64, handle: UInt64, offset: UInt64, count: Int) async throws -> Data {
         do {
             let (h, size) = try file(ino, handle)
@@ -309,6 +345,7 @@ public actor LinuxFilesystemView {
             _ = try file(ino, handle); return bytes
         } catch { throw LinuxFailure.translate(error) }
     }
+    /// Releases a handle from ``open(_:flags:)``.
     public func release(_ ino: UInt64, handle: UInt64) async throws {
         do {
             let (h, _) = try file(ino, handle); handles.removeValue(forKey: handle)
