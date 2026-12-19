@@ -78,7 +78,7 @@ public enum CLIError: Error, Equatable, Sendable {
 /// Parses MCPFS command lines and renders help and receipts.
 public enum CommandSurface {
     /// The version of this release, as the command line reports it.
-    public static let version = "1.0.0-rc.1"
+    public static let version = "1.0.0"
 
     /// Help is recognized only as an exact command form; literal STDIO argv
     /// after a plan separator never becomes CLI help or another host command.
