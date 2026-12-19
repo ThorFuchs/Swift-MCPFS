@@ -34,6 +34,12 @@ jobs:
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
+      # The image's default Xcode ships Swift 6.1; select the newest installed Xcode 26 (Swift 6.2+).
+      - name: Select Xcode 26
+        run: |
+          ls -d /Applications/Xcode_26*.app
+          XCODE=$(ls -d /Applications/Xcode_26*.app | grep -v -i beta | sort -V | tail -1)
+          sudo xcode-select -s "$XCODE/Contents/Developer"
       - run: swift --version
       - name: Build and test root package (MCPFilesystem, MCPFilesystemHost)
         run: swift test --force-resolved-versions
