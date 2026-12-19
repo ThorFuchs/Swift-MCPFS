@@ -1,0 +1,73 @@
+{
+  "additions": {
+    "Experimental/MCPFilesystem/Tests/MCPFilesystemTests/RCWatchLifetimeTests.swift": {
+      "blob": "716d35da4a6e62cf513a78e47557270a0db0fc1d",
+      "bytes": 8707,
+      "mode": "100644",
+      "sha256": "6f7e0a3b377b565a1172359bde5b7c947c8723402e5298d8dc34e98525a12f9b"
+    },
+    "Experimental/MCPFilesystemRuntime/Tests/MCPFilesystemRuntimeTests/RCWatchConsumerTests.swift": {
+      "blob": "2c56cd1dd426de6d679989b2447494ee411876d5",
+      "bytes": 18003,
+      "mode": "100644",
+      "sha256": "b19a3e422008c1db5d1d11cfce88dde2c36b20cd35f41d82fec56e5ff36c06b6"
+    },
+    "Experimental/MCPFilesystemRuntime/Tests/MCPFilesystemRuntimeTests/RCWatchQuietHTTPTests.swift": {
+      "blob": "3af2ac2571aff06a9bbb335c8deab4f3e669ada7",
+      "bytes": 9143,
+      "mode": "100644",
+      "sha256": "11bb838387612b460925297d5d6ad02b7acff53db798fbd9808f4d219ca0c7e6"
+    },
+    "Experimental/MCPFilesystemRuntime/Tools/qualification/watch/CacheFixture.swift": {
+      "blob": "df27ced0c902a8c00d22d432f42f0f945634caf0",
+      "bytes": 7511,
+      "mode": "100644",
+      "sha256": "dbb70c132c483403b8fc149ac2590b02578cdc3e06ae40f07048a14b09cec626"
+    },
+    "Experimental/MCPFilesystemRuntime/Tools/qualification/watch/audit.py": {
+      "blob": "1f45d70325910f0f5abc29602863201b75e82bc6",
+      "bytes": 13552,
+      "mode": "100644",
+      "sha256": "d3ef02f42bb84080b10cf0a9076dad2ad3919576b8280663568000ee05e7978b"
+    },
+    "Experimental/MCPFilesystemRuntime/Tools/qualification/watch/cache_witness.py": {
+      "blob": "0c5d4d39d8dbac97e4eb4a1ba3e3a99f106bce81",
+      "bytes": 20403,
+      "mode": "100644",
+      "sha256": "72953a9ada1a6d8ac326c20d8f0c0c12e35b908e63bcc02a847b45cfec377ae9"
+    },
+    "Experimental/MCPFilesystemRuntime/Tools/qualification/watch/overlay.py": {
+      "blob": "8690f64eaa26763b3e8b83c4bdcf458ba9f08fe1",
+      "bytes": 4254,
+      "mode": "100644",
+      "sha256": "6f01ad1c06784f685976799bba58d06b34d976de5f772f69dfd04f5a227d4a53"
+    },
+    "Experimental/MCPFilesystemRuntime/Tools/qualification/watch/plan_controls.py": {
+      "blob": "d985ac8e95e11011e22f50e0544341eb80301aef",
+      "bytes": 3331,
+      "mode": "100644",
+      "sha256": "93e6a782ceafe6afb72caed1a5f7a2086cc44279b0cae625f22fdf40ed111547"
+    },
+    "Experimental/MCPFilesystemRuntime/Tools/qualification/watch/test_audit.py": {
+      "blob": "3b4f3c76974e4b0b555756310905244ea2fc5d53",
+      "bytes": 9458,
+      "mode": "100644",
+      "sha256": "4dfb0c81bc29f942baff9fded57055b873adac1851b13c4b68b9cf1e59ea6456"
+    },
+    "Experimental/MCPFilesystemRuntime/WAVE1.md": {
+      "blob": "15930ac0dd2a282410be91468848c09375d2c8f8",
+      "bytes": 11927,
+      "mode": "100644",
+      "sha256": "cc909be96e3e719a47a2b16da4e07f00e9741d52623ebd6bb0450bd4cbbaa085"
+    }
+  },
+  "base": "80729818fb262567240967d082bb952dbe55d0d5",
+  "baseTree": "640f31821ef298e8abb255d555e6d8c921055f21",
+  "branch": "work/mcpfs-rc-w1-product-closure",
+  "head": "5408cb670707e110ccd2618c3cc6622435f9d3c4",
+  "parent": "d2942e4c8fb931b8f6c7d4515fc2512399df4867",
+  "parentTree": "faed25fe134d03dcc6a0b1c85b50f684d4838750",
+  "rootLockBlob": "6493e53772128b4e70ef0c68c55184cd497bde45",
+  "sourceCount": 1014,
+  "tree": "c9f256e72305b01fcdc48268c1860594b8abc274"
+}

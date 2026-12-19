@@ -1,0 +1,284 @@
+--- a/Experimental/MCPFilesystemRuntime/Sources/MCPFSRuntimeHTTPFixture/main.swift
++++ b/Experimental/MCPFilesystemRuntime/Sources/MCPFSRuntimeHTTPFixture/main.swift
+@@ -1,107 +1,144 @@
+ // SPDX-License-Identifier: Apache-2.0
++// Wave 1 R2 qualification provider only; not a replacement product fixture or SDK.
+ import Foundation
+ import Glibc
+ import JSON
+ import MCPProtocol
+ import MCPServer
+ import MCPHTTP
+-import MCPSkills
+ 
+-// Qualification only. No arbitrary endpoint, credentials, or external effects.
+-private actor Witness {
+-    var reads = 0, calls = 0
+-    func read() { reads += 1 }
+-    func call() { calls += 1 }
+-    func counts() -> (Int, Int) { (reads, calls) }
++private let uri = "resource://demo/text"
++private enum Failure: Error { case input, control, listener, cleanup }
++private func emit(_ line: String) {
++    FileHandle.standardOutput.write(Data((line + "\n").utf8))
+ }
+-private enum FixtureError: Error { case arguments, control, listener, counts }
+-private func json(_ text: String) throws -> JSON { try WireCodec.parse(Array(text.utf8), limits: .balanced).result }
+-private func emit(_ line: String) { FileHandle.standardOutput.write(Data((line + "\n").utf8)) }
+-private func controlEOF() async throws {
++private func json(_ text: String) throws -> JSON {
++    try WireCodec.parse(Array(text.utf8), limits: .balanced).result
++}
++private actor Reads {
++    private var count = 0
++    private var held = false
++    private var armed = false
++    func arm() throws {
++        guard count == 0, !armed else { throw Failure.control }
++        armed = true
++        held = true
++    }
++    func release() throws {
++        guard held, count == 1 else { throw Failure.control }
++        held = false
++    }
++    func next() async throws -> JSON {
++        guard count < 128 else { throw Failure.control }
++        count += 1
++        emit("CACHE_READ sequence=\(count)")
++        let version = count
++        if held {
++            guard version == 1 else { throw Failure.control }
++            let deadline = ContinuousClock.now.advanced(by: .seconds(5))
++            while held {
++                try Task.checkCancellation()
++                guard ContinuousClock.now < deadline else { throw Failure.control }
++                try await Task.sleep(for: .milliseconds(5))
++            }
++        }
++        let content = JSON.object(try JSONObject(members: [
++            .init("uri", value: .string(uri)), .init("mimeType", value: .string("text/plain")),
++            .init("text", value: .string("version-\(version)"))]))
++        return .object(try JSONObject(members: [.init("resultType", value: .string("complete")),
++                                               .init("contents", value: .array([content]))]))
++    }
++    func total() -> Int { count }
++}
++// One finite line, no blocking read on the cooperative executor. No shell, path,
++// arbitrary request or external endpoint is accepted on this control channel.
++private func line() async throws -> String? {
++    var bytes: [UInt8] = []
+     while true {
+         try Task.checkCancellation()
+-        var p = pollfd(fd: STDIN_FILENO, events: Int16(POLLIN), revents: 0)
+-        let n = poll(&p, 1, 0)
++        var event = pollfd(fd: STDIN_FILENO, events: Int16(POLLIN), revents: 0)
++        let n = poll(&event, 1, 0)
+         if n < 0 && errno == EINTR { continue }
+-        guard n >= 0 else { throw FixtureError.control }
+-        if n == 0 { try await Task.sleep(for: .milliseconds(10)); continue }
+-        guard p.revents & Int16(POLLIN | POLLHUP) != 0 else { throw FixtureError.control }
++        guard n >= 0 else { throw Failure.control }
++        if n == 0 { try await Task.sleep(for: .milliseconds(5)); continue }
++        guard event.revents & Int16(POLLIN | POLLHUP) != 0 else { throw Failure.control }
+         var byte: UInt8 = 0
+-        let read = Glibc.read(STDIN_FILENO, &byte, 1)
+-        if read == 0 { return }
+-        if read < 0 && errno == EINTR { continue }
+-        throw FixtureError.control
++        let got = Glibc.read(STDIN_FILENO, &byte, 1)
++        if got == 0 { guard bytes.isEmpty else { throw Failure.control }; return nil }
++        if got < 0 && errno == EINTR { continue }
++        guard got == 1 else { throw Failure.control }
++        if byte == 10 { return String(decoding: bytes, as: UTF8.self) }
++        guard bytes.count < 64, (32...126).contains(byte) else { throw Failure.control }
++        bytes.append(byte)
++    }
++}
++private func controls(server: Server, principal: VerifiedPrincipal, reads: Reads) async throws {
++    var sequence = 0
++    while let command = try await line() {
++        let fields = command.split(separator: " ", omittingEmptySubsequences: false)
++        guard fields.count == 2, let id = Int(fields[1]), id == sequence + 1, id <= 256 else { throw Failure.control }
++        sequence = id
++        switch fields[0] {
++        case "status": break
++        case "arm": try await reads.arm()
++        case "release": try await reads.release()
++        case "update":
++            guard await server.activity.subscriptions == 1 else { throw Failure.control }
++            try await server.publish(.resourceUpdated(ScalarText(uri)), audience: .principal(principal))
++        case "catalog":
++            guard await server.activity.subscriptions == 1 else { throw Failure.control }
++            try await server.publish(.resourcesChanged, audience: .principal(principal))
++        case "close":
++            guard await server.activity.subscriptions == 1 else { throw Failure.control }
++            await server.closeSubscriptions()
++        case "stop": emit("CACHE_CONTROL id=\(id) stop"); return
++        default: throw Failure.control
++        }
++        let activity = await server.activity
++        emit("CACHE_CONTROL id=\(id) \(fields[0]) reads=\(await reads.total()) subscriptions=\(activity.subscriptions)")
+     }
+ }
+ private func run() async throws {
+     let args = Array(CommandLine.arguments.dropFirst())
+-    guard let mode = args.first, ["json", "sse"].contains(mode),
+-          args.count == 1 || (args.count == 2 && ["--hold-read", "--p03d-envelope"].contains(args[1])) else { throw FixtureError.arguments }
+-    let holdRead = args.count == 2 && args[1] == "--hold-read"
+-    let fidelity = args.count == 2 && args[1] == "--p03d-envelope"
+-    let witness = Witness()
+-    let resource = ResourceProvider(definition: try json(#"{"uri":"resource://demo/text","name":"text","mimeType":"text/plain"}"#)) { _, _ in
+-        await witness.read()
+-        // Qualification-only barrier: actual SDK provider entered but no
+-        // response has been returned. The supervisor may terminate only this
+-        // owned fixture process to witness loss during the outstanding read.
+-        if holdRead {
+-            emit("FIXTURE_READ_ENTERED")
+-            try await Task.sleep(for: .seconds(3600))
+-        }
+-        if fidelity {
+-            return try json(#"{"resultType":"complete","contents":[{"uri":"resource://demo/text","mimeType":"text/plain","text":"first"},{"uri":"resource://demo/binary","mimeType":"application/octet-stream","blob":"AP8q"},{"uri":"resource://demo/text","text":"last"}]}"#)
+-        }
+-        return try json(#"{"resultType":"complete","contents":[{"uri":"resource://demo/text","text":"Hello MCPFS"}]}"#)
++    guard args.count == 1, let ttl = Int64(args[0]), [0, 2500, 30000].contains(ttl) else { throw Failure.input }
++    let reads = Reads()
++    let provider = ResourceProvider(definition: try json(#"{"uri":"resource://demo/text","name":"text","mimeType":"text/plain"}"#)) { _, context in
++        try context.checkCancellation()
++        return try await reads.next()
+     }
+-    let tool = ToolRegistration(definition: try json(#"{"name":"run","inputSchema":{"type":"object"}}"#)) { _, _ in
+-        await witness.call()
+-        return try json(#"{"resultType":"complete","content":[{"type":"text","text":"ran"}]}"#)
+-    }
+-    var resources = [resource], templates: [ResourceTemplateProvider] = [], extensions: [ExtensionRegistration] = []
+-    if fidelity {
+-        resources.append(ResourceProvider(definition: try json(#"{"uri":"resource://demo/binary","name":"binary"}"#)) { _, _ in
+-            await witness.read()
+-            return try json(#"{"resultType":"complete","contents":[{"uri":"resource://demo/binary","blob":"AP8q"}]}"#)
+-        })
+-        templates.append(ResourceTemplateProvider(definition: try json(#"{"uriTemplate":"resource://demo/items/{id}","name":"item"}"#),
+-            matches: { uri, _ in uri.utf8.elementsEqual("resource://demo/items/a%20b".utf8) }) { _, _ in
+-            await witness.read()
+-            return try json(#"{"resultType":"complete","contents":[{"uri":"resource://demo/items/a%20b","text":"concrete"}]}"#)
+-        })
+-        let skills = try SkillCatalog([SkillSource(path: "dynamic", files: [
+-            SkillFile(path: "SKILL.md", text: "---\nname: dynamic\ndescription: Dynamic fixture\n---\nDynamic data.\n"),
+-            SkillFile(path: "references/data.bin", contents: [0,255,42])], dynamicManifest: true)],
+-            configuration: SkillCatalogConfiguration(pageSize: 1))
+-        resources += try skills.resources(); extensions = [try skills.registration()]
+-    }
+-    let server = try await Server.make(info: json(#"{"name":"runtime-foreground-fixture","version":"1"}"#),
+-        catalog: ServerCatalog(tools: [tool], resources: resources, templates: templates, extensions: extensions),
+-        cursors: CursorProtector(keys: [.init(identifier: ScalarText("fixture"), material: Data(repeating: 7, count: 32))],
+-                                 active: ScalarText("fixture"), clock: { 1000 }))
+-    let principal = VerifiedPrincipal(subject: ScalarText("fixture"), issuer: ScalarText("development"),
++    let server = try await Server.make(info: json(#"{"name":"w1-cache-qualification","version":"2"}"#),
++        catalog: ServerCatalog(resources: [provider], cache: CacheHints(ttlMilliseconds: ttl, scope: .private), listChanged: [.listResources], resourceSubscriptions: true),
++        cursors: CursorProtector(keys: [.init(identifier: ScalarText("p03e"), material: Data(repeating: 7, count: 32))],
++                                 active: ScalarText("p03e"), clock: { 1000 }))
++    let principal = VerifiedPrincipal(subject: ScalarText("cache-fixture"), issuer: ScalarText("development"),
+                                       resource: ScalarText("loopback"), scopes: [])
++    // SSE is required for the streaming subscription witness. JSON is not
++    // mislabeled as a subscription transport.
+     let transport = try HTTPTransport(server: server, configuration: .init(
+         host: "127.0.0.1", port: 0,
+         authority: AuthorityPolicy(authorities: ["127.0.0.1"], origins: [], portPolicy: .boundListener),
+-        security: .loopbackDevelopment(principal), responseMode: args[0] == "json" ? .json : .sse,
++        security: .loopbackDevelopment(principal), responseMode: .sse,
+         connections: 8, ioMilliseconds: 10000, drainMilliseconds: 1000))
+     try await withThrowingTaskGroup(of: Bool.self) { group in
+         group.addTask {
+             try await transport.run { address in
+-                guard address.host == "127.0.0.1", !address.tls, (1...65535).contains(address.port) else { throw FixtureError.listener }
++                guard address.host == "127.0.0.1", !address.tls, (1...65535).contains(address.port) else { throw Failure.listener }
+                 emit("FIXTURE_READY port=\(address.port)")
+-            }; return false
++            }
++            return false
+         }
+-        group.addTask { try await controlEOF(); return true }
++        group.addTask { try await controls(server: server, principal: principal, reads: reads); return true }
+         do {
+-            guard try await group.next() == true else { throw FixtureError.listener }
++            guard try await group.next() == true else { throw Failure.listener }
+             await transport.shutdown()
+-            guard try await group.next() == false else { throw FixtureError.listener }
++            guard try await group.next() == false else { throw Failure.listener }
+         } catch { await transport.shutdown(); group.cancelAll(); throw error }
+     }
+-    let counts = await witness.counts(), activity = await transport.activity
+-    emit("FIXTURE_JOIN reads=\(counts.0) calls=\(counts.1) connections=\(activity.connections) requests=\(activity.requests)")
+-    guard counts == (fidelity ? 2 : 1, 0), activity.connections == 0, activity.requests == 0, activity.writeTimeouts == 0 else { throw FixtureError.counts }
++    let http = await transport.activity, core = await server.activity
++    emit("CACHE_FIXTURE_JOIN reads=\(await reads.total()) connections=\(http.connections) requests=\(http.requests) subscriptions=\(core.subscriptions) active=\(core.active) leases=\(core.leases)")
++    guard http.connections == 0, http.requests == 0, http.writeTimeouts == 0,
++          core.subscriptions == 0, core.active == 0, core.queued == 0, core.requests == 0,
++          core.leases == 0, core.eventBytes == 0 else { throw Failure.cleanup }
+ }
+-do { try await run() } catch { FileHandle.standardError.write(Data("FIXTURE_HOLD\n".utf8)); exit(1) }
++do { try await run() }
++catch { FileHandle.standardError.write(Data("CACHE_FIXTURE_HOLD\n".utf8)); exit(1) }
+--- a/Experimental/MCPFilesystemRuntime/Sources/MCPFilesystemRuntime/LinuxHTTPMountRuntime.swift
++++ b/Experimental/MCPFilesystemRuntime/Sources/MCPFilesystemRuntime/LinuxHTTPMountRuntime.swift
+@@ -52,17 +52,29 @@
+         // Invalidate before returning from the SDK callback. Stream termination
+         // or error retires the whole generation through the outer supervisor.
+         do {
+-            try await backend.monitorResourceChanges { change in
++            try await backend.monitorResourceChanges(onAcknowledged: {
++                w1Observe("ACK")
++            }) { change in
+                 switch change {
+                 case .updated(let uri): try await fs.invalidate(mount: name, uri: uri)
++                    w1Observe("UPDATED")
+                 case .invalidateAll: try await fs.invalidate(mount: name)
++                    w1Observe("ALL")
+                 case .catalogChanged: await fs.shutdown()
++                    w1Observe("CATALOG")
+                 }
+             }
+         } catch {
+             // No ready or pending cache survives a lost notification authority.
+             // The outer supervisor still owns transport close, joins and unmount.
+             await fs.shutdown()
++            if (error as? ResourceFidelityError) == .watchEnded {
++                w1Observe("ENDED")
++            } else if error is CancellationError {
++                w1Observe("CANCELLED")
++            } else {
++                w1Observe("ERROR " + String(reflecting: error))
++            }
+             throw error
+         }
+     }
+@@ -193,3 +205,8 @@
+         })
+     }
+ }
++
++// Test export only. A single record per callback, after the operation under test.
++func w1Observe(_ label: String) {
++    Foundation.FileHandle.standardError.write(Data(("WATCH_" + label + "\n").utf8))
++}
+--- a/Experimental/MCPFilesystemRuntime/Sources/MCPFilesystemRuntime/RetiringHTTPTransport.swift
++++ b/Experimental/MCPFilesystemRuntime/Sources/MCPFilesystemRuntime/RetiringHTTPTransport.swift
+@@ -16,13 +16,18 @@
+                   receive: @escaping @Sendable (Data) async throws -> Void) async throws {
+         try await terminal.requireOpen()
+         do {
++            if request.method == "subscriptions/listen" { w1Observe("LISTEN") }
+             try await base.exchange(request) { frame in
+                 try await terminal.requireOpen()
+                 try await receive(frame)
+                 try await terminal.requireOpen()
+             }
+             try await terminal.requireOpen()
++            if request.method == "subscriptions/listen" { w1Observe("RETURN") }
+         } catch {
++            if request.method == "subscriptions/listen" {
++                w1Observe("THROW " + String(reflecting: error))
++            }
+             if !Task.isCancelled { await terminal.retire() }
+             throw error
+         }

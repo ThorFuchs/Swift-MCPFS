@@ -1,0 +1,282 @@
+{
+  "archives": {
+    "MCPFS-P03E-CACHE-Return.tar.gz": {
+      "bytes": 21825,
+      "sha256": "db0084e8c42d473f3d0c302b6df29432fe006bf90094aafa73b43903f782b976"
+    },
+    "MCPFS-P03E-Closure-R0.zip": {
+      "bytes": 126036,
+      "sha256": "7fd66f823a879d5ba2ce248238f0e49fd2386f3d85b1800d23ee57b953c21da2"
+    },
+    "MCPFS-P03E-FIXTURE-Return.tar.gz": {
+      "bytes": 102388,
+      "sha256": "61e2f9029642b7005d671e4aad9140cf0f0618ad340c6dabdab3ae3e8105aa77"
+    },
+    "MCPFS-RC-W1-R1.zip": {
+      "bytes": 40201,
+      "sha256": "985cc3051912f780aeddec34caa9cee2239c36cdaefc014f111fe1540951f836"
+    }
+  },
+  "candidate": {
+    "additions": {
+      "Experimental/MCPFilesystem/Tests/MCPFilesystemTests/RCWatchLifetimeTests.swift": {
+        "blob": "716d35da4a6e62cf513a78e47557270a0db0fc1d",
+        "bytes": 8707,
+        "mode": "100644",
+        "sha256": "6f7e0a3b377b565a1172359bde5b7c947c8723402e5298d8dc34e98525a12f9b"
+      },
+      "Experimental/MCPFilesystemRuntime/Tests/MCPFilesystemRuntimeTests/RCWatchConsumerTests.swift": {
+        "blob": "2c56cd1dd426de6d679989b2447494ee411876d5",
+        "bytes": 18003,
+        "mode": "100644",
+        "sha256": "b19a3e422008c1db5d1d11cfce88dde2c36b20cd35f41d82fec56e5ff36c06b6"
+      },
+      "Experimental/MCPFilesystemRuntime/Tests/MCPFilesystemRuntimeTests/RCWatchQuietHTTPTests.swift": {
+        "blob": "3af2ac2571aff06a9bbb335c8deab4f3e669ada7",
+        "bytes": 9143,
+        "mode": "100644",
+        "sha256": "11bb838387612b460925297d5d6ad02b7acff53db798fbd9808f4d219ca0c7e6"
+      },
+      "Experimental/MCPFilesystemRuntime/Tools/qualification/watch/CacheFixture.swift": {
+        "blob": "df27ced0c902a8c00d22d432f42f0f945634caf0",
+        "bytes": 7511,
+        "mode": "100644",
+        "sha256": "dbb70c132c483403b8fc149ac2590b02578cdc3e06ae40f07048a14b09cec626"
+      },
+      "Experimental/MCPFilesystemRuntime/Tools/qualification/watch/audit.py": {
+        "blob": "1f45d70325910f0f5abc29602863201b75e82bc6",
+        "bytes": 13552,
+        "mode": "100644",
+        "sha256": "d3ef02f42bb84080b10cf0a9076dad2ad3919576b8280663568000ee05e7978b"
+      },
+      "Experimental/MCPFilesystemRuntime/Tools/qualification/watch/cache_witness.py": {
+        "blob": "0c5d4d39d8dbac97e4eb4a1ba3e3a99f106bce81",
+        "bytes": 20403,
+        "mode": "100644",
+        "sha256": "72953a9ada1a6d8ac326c20d8f0c0c12e35b908e63bcc02a847b45cfec377ae9"
+      },
+      "Experimental/MCPFilesystemRuntime/Tools/qualification/watch/overlay.py": {
+        "blob": "8690f64eaa26763b3e8b83c4bdcf458ba9f08fe1",
+        "bytes": 4254,
+        "mode": "100644",
+        "sha256": "6f01ad1c06784f685976799bba58d06b34d976de5f772f69dfd04f5a227d4a53"
+      },
+      "Experimental/MCPFilesystemRuntime/Tools/qualification/watch/plan_controls.py": {
+        "blob": "d985ac8e95e11011e22f50e0544341eb80301aef",
+        "bytes": 3331,
+        "mode": "100644",
+        "sha256": "93e6a782ceafe6afb72caed1a5f7a2086cc44279b0cae625f22fdf40ed111547"
+      },
+      "Experimental/MCPFilesystemRuntime/Tools/qualification/watch/test_audit.py": {
+        "blob": "3b4f3c76974e4b0b555756310905244ea2fc5d53",
+        "bytes": 9458,
+        "mode": "100644",
+        "sha256": "4dfb0c81bc29f942baff9fded57055b873adac1851b13c4b68b9cf1e59ea6456"
+      },
+      "Experimental/MCPFilesystemRuntime/WAVE1.md": {
+        "blob": "15930ac0dd2a282410be91468848c09375d2c8f8",
+        "bytes": 11927,
+        "mode": "100644",
+        "sha256": "cc909be96e3e719a47a2b16da4e07f00e9741d52623ebd6bb0450bd4cbbaa085"
+      }
+    },
+    "base": "80729818fb262567240967d082bb952dbe55d0d5",
+    "baseTree": "640f31821ef298e8abb255d555e6d8c921055f21",
+    "branch": "work/mcpfs-rc-w1-product-closure",
+    "head": "5408cb670707e110ccd2618c3cc6622435f9d3c4",
+    "parent": "d2942e4c8fb931b8f6c7d4515fc2512399df4867",
+    "parentTree": "faed25fe134d03dcc6a0b1c85b50f684d4838750",
+    "rootLockBlob": "6493e53772128b4e70ef0c68c55184cd497bde45",
+    "sourceCount": 1014,
+    "tree": "c9f256e72305b01fcdc48268c1860594b8abc274"
+  },
+  "cases": [
+    {
+      "id": "W01",
+      "limits": "Missing ACK bound BLOCKED_POLICY",
+      "scope": "ACK establishment",
+      "status": "PREPARED_NOT_RUN"
+    },
+    {
+      "id": "W02",
+      "limits": "TCP/SSE and physical opt-in separately",
+      "scope": "30 s after client ACK, warm hit and causal update",
+      "status": "BLOCKED_POLICY"
+    },
+    {
+      "id": "W03",
+      "limits": "P03-E cases audited separately",
+      "scope": "Absolute TTL and old descriptor",
+      "status": "PREPARED_NOT_RUN"
+    },
+    {
+      "id": "W04",
+      "limits": "Observer and owner lifecycle",
+      "scope": "Explicit subscription completion",
+      "status": "PREPARED_NOT_RUN"
+    },
+    {
+      "id": "W05",
+      "limits": "Scripted malformed input only. Physical malformed-wire control and shared HTTP classification open.",
+      "scope": "Detected peer loss and invalid notifications",
+      "status": "PREPARED_NOT_RUN"
+    },
+    {
+      "id": "W06",
+      "limits": "VFS and physical provider barrier",
+      "scope": "Suspended read and detached publication",
+      "status": "PREPARED_NOT_RUN"
+    },
+    {
+      "id": "W07",
+      "limits": "Pending read in scripted VFS. Physical SIGTERM with active watch.",
+      "scope": "Owner cancellation",
+      "status": "PREPARED_NOT_RUN"
+    },
+    {
+      "id": "W08",
+      "limits": "Anonymous catalog only. Auth/revocation remains open.",
+      "scope": "Frozen catalog retirement",
+      "status": "PREPARED_NOT_RUN"
+    },
+    {
+      "id": "W09",
+      "limits": "No shared bound or approved semantics",
+      "scope": "Silent stall or heartbeat",
+      "status": "BLOCKED_POLICY"
+    }
+  ],
+  "current": {
+    "integration": "WAITING_FOR_SHARED_SDK_SUCCESSOR",
+    "physical": "PREPARED_NOT_RUN",
+    "productionEdits": 0,
+    "publication": "NOT_ADMITTED",
+    "remoteWrites": 0,
+    "review": "REQUIRED",
+    "sharedDeadlineChanges": 0,
+    "source": "IMPLEMENTED_LOCALLY",
+    "swift": "PREPARED_NOT_RUN"
+  },
+  "date": "2026-12-16",
+  "entryBrief": {
+    "name": "MCPFS-RC-Closure-Wave1-R0.zip",
+    "sha256": "3e14853e7582199c1072b8226e7d11432cc6fe64b8b9243c95aebc7996182ffc"
+  },
+  "historical": {
+    "P03E": "HOLD_3_OF_4",
+    "R1": "HISTORICAL_ONLY_SWIFT_6.2.1_PARENT_STAND_INS",
+    "driverCleanupExit": 130,
+    "sdk": "PRIOR_HOLDS_PRESERVED",
+    "streamDeadlineElapsedNS": 16157840668
+  },
+  "id": "MCPFS-RC-W1-R2",
+  "local": {
+    "archivedLogInputs": 2,
+    "brokerCasesPassed": 12,
+    "build": "GCC_14.2.0_LINUX_X86_64_BROKER_ONLY",
+    "gitImport": "PASS",
+    "offline": "PASS_SCOPED",
+    "patchRoundTrips": "PASS",
+    "ptyHelperCasesPassed": 4,
+    "retainedDescriptor": "ORDINARY_FILE_PASS",
+    "rootLockPins": 27,
+    "syntheticConsoleReject": 8,
+    "syntheticTraceAccept": 8,
+    "syntheticTraceReject": 24,
+    "syntheticV0Accept": 1,
+    "syntheticV0Reject": 6
+  },
+  "operator": {
+    "arch": "aarch64",
+    "curlSHA256": "e54699c60c2fe0936dbfab15934d3b6a097385c505d0b5cb4c9c8aa36df8b5f3",
+    "image": "sha256:a56214cbbd2fb97d8b76547f5c47976f7de81f398c1905ab760d3b90ce883fc6",
+    "optionalW02Executions": 2,
+    "physicalDefaults": [
+      "host-cap-update",
+      "server-ttl",
+      "zero-ttl",
+      "pending-update",
+      "owner-stop",
+      "catalog",
+      "disconnect"
+    ],
+    "physicalOptIn": "quiet-update",
+    "plannedCLIPlanChecks": 23,
+    "plannedSwiftExecutions": 60,
+    "swift": "6.4.2",
+    "terminalModes": [
+      "exactClose",
+      "partialAck",
+      "duplicateAck",
+      "foreignAck",
+      "preAckUpdate",
+      "preAckCompletion",
+      "foreignUpdate",
+      "disconnect",
+      "catalog",
+      "duplicateURI",
+      "foreignURI",
+      "missingCatalog",
+      "missingTerminal",
+      "miscorrelatedUpdate",
+      "malformedUpdate"
+    ],
+    "tests": {
+      "consumer": {
+        "functions": {
+          "notificationDetachesInFlightPublication": 1,
+          "readEnteredBeforeAckCannotSeedCacheAfterAck": 1,
+          "shutdownDuringReadCannotReopenAuthority": 1,
+          "terminalAuthorityNeverReopens": 15
+        },
+        "suite": "RCWatchConsumerTests",
+        "target": "MCPFilesystemRuntimeTests"
+      },
+      "portable": {
+        "functions": {
+          "cacheDeadlineIsAbsoluteNotRefreshedByPublication": 1,
+          "cacheExpiryDoesNotConsumeWatchAuthority": 1,
+          "catalogChangeAndForeignResourceDoNotShareRetiredAuthority": 1,
+          "detachedTicketCannotRemoveLaterReadyValue": 1,
+          "duplicateAckRevokesCacheAuthorityPermanently": 1,
+          "duplicateClaimDoesNotStartSecondLifetime": 1,
+          "exactAckIsByteExactNotCanonicalEquivalence": 1,
+          "invalidEventBeforeAckPermanentlyEndsAuthority": 1,
+          "lateAckAfterEndCannotReanimate": 1,
+          "multipartAndEnvelopeStayUncachedEvenWithValidAck": 1,
+          "retiredLedgerCannotPublishPendingEntriesIntoNewGeneration": 1,
+          "zeroNegativeAndMissingTTLDoNotEndWatch": 1
+        },
+        "suite": "RCWatchLifetimeTests",
+        "target": "MCPFilesystemTests"
+      },
+      "quiet": {
+        "functions": {
+          "quietThirtySecondsThenCausalUpdateAndExplicitCompletion": 1
+        },
+        "suite": "RCWatchQuietHTTPTests",
+        "target": "MCPFilesystemRuntimeTests"
+      }
+    }
+  },
+  "qualificationExport": {
+    "candidate": "c9f256e72305b01fcdc48268c1860594b8abc274",
+    "changed": {
+      "Experimental/MCPFilesystemRuntime/Sources/MCPFSRuntimeHTTPFixture/main.swift": {
+        "blob": "df27ced0c902a8c00d22d432f42f0f945634caf0",
+        "mode": "100644"
+      },
+      "Experimental/MCPFilesystemRuntime/Sources/MCPFilesystemRuntime/LinuxHTTPMountRuntime.swift": {
+        "blob": "d1dcb7dd493f23faa1573cacddea1676cf6b2e71",
+        "mode": "100644"
+      },
+      "Experimental/MCPFilesystemRuntime/Sources/MCPFilesystemRuntime/RetiringHTTPTransport.swift": {
+        "blob": "319246b9b6f80f3cb36137cfba4a5c8c6a9286c5",
+        "mode": "100644"
+      }
+    },
+    "patchSHA256": "66e0508bfc227e1fe6457b7b5b81b7386f3462971ca3110ac3b2709f4d7064c4",
+    "tree": "2bc6554f390c230b59e3f60bb52ce24e0ee67a0b"
+  },
+  "repository": "ThorFuchs/Swift-MCP-SDK"
+}
