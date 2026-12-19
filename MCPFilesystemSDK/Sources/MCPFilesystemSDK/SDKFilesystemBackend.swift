@@ -35,7 +35,7 @@ public struct SDKResourceOptions: Sendable {
 
     /// Checks that the cache bound is only used with a watched, exact projection.
     ///
-    /// - Throws: ``FilesystemError/invalidCatalog`` for an invalid combination.
+    /// - Throws: `FilesystemError/invalidCatalog` for an invalid combination.
     public func validate() throws {
         if let maximumCacheTTL {
             guard maximumCacheTTL > .zero, maximumCacheTTL <= .seconds(30), representation == .exactSingle,
@@ -55,7 +55,7 @@ public struct SDKResourceOptions: Sendable {
     }
 }
 
-/// What a host exposes from one dedicated, already connected ``MCP/Client``.
+/// What a host exposes from one dedicated, already connected `Client`.
 ///
 /// All exposure is opt-in. A visible tool is never permission to call it:
 /// only names in ``allowedTools`` can be invoked.
@@ -109,7 +109,7 @@ public struct DynamicSkillReadAuthority: Sendable {
     public func permits(_ uri: String) -> Bool { keys.contains(Data(uri.utf8)) }
 }
 
-/// A frozen projection of one ``MCP/Client``'s catalog as an MCPFS backend.
+/// A frozen projection of one `Client`'s catalog as an MCPFS backend.
 ///
 /// The host owns the client's transport, lifetime and authorization. Do not
 /// share the client with another mount, and do not refresh its catalog
@@ -126,7 +126,7 @@ public struct SDKFilesystemBackend: FilesystemBackend {
     private let watchPlan: ResourceWatchPlan?
     private let watch: ResourceWatch?
 
-    /// Lists the selected catalogs of `client` and returns a ``MCPFilesystem/Mount``.
+    /// Lists the selected catalogs of `client` and returns a `Mount`.
     ///
     /// The mount is published only after every selected listing finished.
     /// Discovery reads no resource, calls no tool and fetches no skill file,
@@ -138,7 +138,7 @@ public struct SDKFilesystemBackend: FilesystemBackend {
     ///   - client: A connected client, dedicated to this mount.
     ///   - policy: What to expose.
     ///   - limits: Catalog, file and call bounds.
-    /// - Throws: ``MCPFilesystem/FilesystemError`` for denied or oversized
+    /// - Throws: `FilesystemError` for denied or oversized
     ///   catalogs, ``SDKProjectionError`` for invalid skills, or any client error.
     public static func discover(name: String, client: Client, policy: SDKProjectionPolicy,
                                 limits: FilesystemLimits = .init()) async throws -> Mount {
@@ -418,7 +418,7 @@ public struct SDKFilesystemBackend: FilesystemBackend {
     /// termination. Caching additionally needs an explicit TTL bound and a
     /// prior full acknowledgement.
     ///
-    /// - Throws: ``MCPFilesystem/ResourceFidelityError/watchEnded`` when the
+    /// - Throws: `ResourceFidelityError/watchEnded` when the
     ///   stream ends, or the error that ended it.
     public func monitorResourceChanges(onAcknowledged: @escaping @Sendable () async throws -> Void = {},
                                        onChange: @escaping @Sendable (ResourceChange) async throws -> Void) async throws {
@@ -518,9 +518,9 @@ public struct SDKFilesystemBackend: FilesystemBackend {
     ///
     /// The output bytes are the JSON encoding of the complete result
     /// (sorted keys), and the projection follows the MCPFS reference
-    /// selection (see ``SDKToolProjection``).
+    /// selection (see `SDKToolProjection`).
     ///
-    /// - Throws: ``MCPFilesystem/FilesystemError/denied`` for a tool that is
+    /// - Throws: `FilesystemError/denied` for a tool that is
     ///   not allowed, ``SDKProjectionError/invalidArguments`` for arguments
     ///   that are not a JSON object, ``SDKProjectionError/nonCompleteToolResult(_:)``
     ///   when the server started a task, or any client error.

@@ -79,10 +79,11 @@ public struct MountPlan: Sendable {
     public let mountpoint: String
     /// The servers, in command-line order.
     public let servers: [Server]
-    /// A required future host contract, not evidence that these options were mounted.
+    /// The mount options a mount owner must use. Not evidence that they were used.
     public static let requiredMountOptions = ["ro", "nosuid", "nodev", "default_permissions"]
 
-    /// Same argument shape for future `mount` and current side-effect-free `check`.
+    /// Parses the arguments of `mount`, `check` and `doctor`.
+    /// `ENDPOINT MOUNTPOINT [options]` or `MOUNTPOINT --server NAME ENDPOINT [options] ...`.
     /// No implicit environment lookup, shell parsing, endpoint probing or mount access.
     public static func parse(_ args: [String]) throws -> Self {
         guard args.count <= 1024 else { throw PlanError.limitExceeded }

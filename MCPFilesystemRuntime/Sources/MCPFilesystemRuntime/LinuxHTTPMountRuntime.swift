@@ -9,12 +9,6 @@ import MCPFilesystemHost
 import MCPFilesystemSDK
 import MCPFilesystemLinux
 
-/// The released version of the MCPFS runtime, sent as the MCP client version.
-public enum MCPFilesystemRuntimeVersion {
-    /// The semantic version string of this release.
-    public static let current = "1.0.0-rc.1"
-}
-
 /// Why ``LinuxHTTPMountRuntime`` refused to start a mount generation.
 public enum RuntimeBindingError: Error, Equatable, Sendable {
     /// The process runs as root or with differing real and effective IDs.
@@ -100,9 +94,13 @@ private func cliOptions(_ plan: MountPlan) throws -> [String: SDKResourceOptions
     return result
 }
 
-/// Experimental binding against the public SDK and existing FUSE driver.
-/// This does not implement a mount broker or install a production executable.
+/// Mounts the HTTP servers of a plan through the official MCP client and the
+/// FUSE driver. The mount itself is the mount owner's job, for example
+/// `LinuxMountBroker`.
 public enum LinuxHTTPMountRuntime {
+    /// The version of this release, sent to servers as the MCP client version.
+    public static let version = "1.0.0-rc.1"
+
     /// Client configuration shared by every admitted server. The request
     /// timeout is the acknowledgement deadline for each MCP request.
     static let clientConfiguration = Client.Configuration.default
@@ -172,7 +170,7 @@ public enum LinuxHTTPMountRuntime {
                 configuration: .init(maximumMessageBytes: limits.toolBytes, connectTimeout: .seconds(10),
                                      headers: { Self.headers(server.authorizationHeaders()) }),
                 httpClient: owner)
-            let client = Client(name: "swift-mcpfs", version: MCPFilesystemRuntimeVersion.current,
+            let client = Client(name: "swift-mcpfs", version: Self.version,
                                 configuration: clientConfiguration)
             let wrapped = RetiringHTTPTransport(base: transport, terminal: terminal)
             let options = effectiveOptions[server.name] ?? .init()

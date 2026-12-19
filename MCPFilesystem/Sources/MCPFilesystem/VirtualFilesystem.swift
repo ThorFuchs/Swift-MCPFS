@@ -1,17 +1,42 @@
 // SPDX-License-Identifier: Apache-2.0
 import Foundation
 
+/// Why a filesystem operation failed.
 public enum FilesystemError: Error, Equatable, Sendable {
-    case invalidCatalog, duplicateIdentity, notFound, notDirectory, isDirectory
-    case invalidHandle, invalidRange, limitExceeded, closed, notTool, denied
+    /// The catalog, a limit or a policy value is invalid.
+    case invalidCatalog
+    /// Two catalog items have the same identity.
+    case duplicateIdentity
+    /// No entry has this path.
+    case notFound
+    /// The path is not a directory.
+    case notDirectory
+    /// The path is a directory.
+    case isDirectory
+    /// The handle is unknown, released or of the wrong kind.
+    case invalidHandle
+    /// The offset or count is out of range.
+    case invalidRange
+    /// A size, count or byte limit was exceeded.
+    case limitExceeded
+    /// The filesystem was shut down.
+    case closed
+    /// The entry is not a tool.
+    case notTool
+    /// The operation is not allowed by the mount's policy.
+    case denied
 }
 
 /// The backend owns protocol validation, authentication, lifetime and transport.
 /// The projection never interprets JSON or retries a tool call.
 public protocol FilesystemBackend: Sendable {
+    /// Reads the bytes of one admitted resource.
     func readResource(uri: String) async throws -> Data
+    /// Reads the verified bytes of one skill file.
     func readSkill(uri: String) async throws -> Data
+    /// Reads a resource or skill file with its cache lifetime.
     func readSnapshot(uri: String, kind: CatalogItem.Kind) async throws -> ResourceSnapshot
+    /// Calls a tool once with JSON object `arguments`. Never retried.
     func callTool(name: String, arguments: Data) async throws -> ToolOutput
 }
 
@@ -28,43 +53,84 @@ public extension FilesystemBackend {
     }
 }
 
+/// The result of one tool call.
 public struct ToolOutput: Sendable, Equatable {
+    /// The result bytes as the backend encoded them.
     public let bytes: Data
+    /// Whether the tool reported an error.
     public let isError: Bool
+    /// The projection a tool file returns, if the backend made one.
     public let projection: ToolProjection?
+    /// Creates a tool output.
     public init(bytes: Data, isError: Bool, projection: ToolProjection? = nil) {
         self.bytes = bytes; self.isError = isError; self.projection = projection
     }
 }
 
+/// One resource, tool or skill file that a mount offers.
 public struct CatalogItem: Sendable {
-    public enum Kind: String, Sendable, Hashable { case resource, tool, skill }
+    /// What the item is.
+    public enum Kind: String, Sendable, Hashable {
+        /// An MCP resource.
+        case resource
+        /// An MCP tool.
+        case tool
+        /// A file of an MCP skill.
+        case skill
+    }
+    /// What the item is.
     public let kind: Kind
+    /// The server's exact key: resource URI, tool name or skill file URI.
     public let key: String
     /// Display metadata for a tool, not executable code. Resources ignore metadata.
     public let metadata: Data
-    public let displayName: String?, summary: String?
+    /// The server's display name, if any.
+    public let displayName: String?
+    /// The server's description, if any.
+    public let summary: String?
+    /// Creates a catalog item.
     public init(kind: Kind, key: String, metadata: Data = Data(), displayName: String? = nil, summary: String? = nil) {
         self.kind = kind; self.key = key; self.metadata = metadata
         self.displayName = displayName; self.summary = summary
     }
 }
 
+/// One server's catalog and the backend that serves it.
 public struct Mount: Sendable {
+    /// The mount name; the top-level directory in hierarchical layouts.
     public let name: String
+    /// The backend that reads resources and calls tools.
     public let backend: any FilesystemBackend
+    /// The frozen catalog.
     public let items: [CatalogItem]
     /// Host-owned allowlist of exact UTF-8 tool names. Empty means deny all.
     public let allowedTools: Set<Data>
+    /// Creates a mount.
     public init(name: String, backend: any FilesystemBackend, items: [CatalogItem],
                 allowedTools: Set<Data> = []) {
         self.name = name; self.backend = backend; self.items = items; self.allowedTools = allowedTools
     }
 }
 
+/// Resource limits of a ``VirtualFilesystem``. Every value must be positive.
 public struct FilesystemLimits: Sendable {
-    public let catalogEntries: Int, catalogBytes: Int, openHandles: Int
-    public let fileBytes: Int, snapshotBytes: Int, concurrentCalls: Int, toolBytes: Int, invocationBytes: Int
+    /// The most catalog entries across all mounts.
+    public let catalogEntries: Int
+    /// The most catalog metadata bytes across all mounts.
+    public let catalogBytes: Int
+    /// The most open handles at once.
+    public let openHandles: Int
+    /// The largest file, in bytes.
+    public let fileBytes: Int
+    /// The most bytes held by all open snapshots together.
+    public let snapshotBytes: Int
+    /// The most tool calls in flight at once.
+    public let concurrentCalls: Int
+    /// The largest tool result, in bytes.
+    public let toolBytes: Int
+    /// The most bytes held by all tool invocations together.
+    public let invocationBytes: Int
+    /// Creates limits; the defaults suit one interactive user.
     public init(catalogEntries: Int = 4096, catalogBytes: Int = 4_194_304, openHandles: Int = 64,
                 fileBytes: Int = 1_048_576, snapshotBytes: Int = 16_777_216,
                 concurrentCalls: Int = 4, toolBytes: Int = 1_048_576, invocationBytes: Int = 16_777_216) {
@@ -74,9 +140,13 @@ public struct FilesystemLimits: Sendable {
     }
 }
 
+/// One path of the filesystem.
 public struct Entry: Sendable, Equatable {
+    /// What the path is.
     public enum Kind: Sendable { case directory, resource, tool, skill }
+    /// The absolute path.
     public let path: String
+    /// What the path is.
     public let kind: Kind
     /// Exact remote identity; path aliases are NOT remote URIs or tool names.
     public let remoteKey: String?
@@ -85,24 +155,34 @@ public struct Entry: Sendable, Equatable {
 /// Host adapter identity for a frozen namespace. The original mount, kind and
 /// exact remote key, not the projected path, identify a file across aliases.
 public struct EntryDescriptor: Sendable {
+    /// The entry.
     public let entry: Entry
+    /// The mount the entry comes from; `nil` for shared directories.
     public let originMount: String?
+    /// Whether the tool may be invoked through this entry.
     public let invocationAllowed: Bool
     /// Known without fetching. Resource/skill sizes are unknown until open.
     public let knownSize: Int?
     /// Frozen catalog metadata; retrieving it never opens or invokes the entry.
-    public let displayName: String?, summary: String?
+    /// The server's display name, if any.
+    public let displayName: String?
+    /// The server's description, if any.
+    public let summary: String?
+    /// The tool's metadata (its JSON definition), for tools.
     public let toolMetadata: Data?
+    /// The namespace layout of the filesystem.
     public let layout: NamespaceLayout
 }
 
+/// An open file of one ``VirtualFilesystem``.
 public struct FileHandle: Hashable, Sendable {
     fileprivate let owner: UUID
     fileprivate let sequence: UInt64
 }
 
 /// A frozen catalog with lazy resource reads and immutable per-open snapshots.
-/// This is an app-level experimental VFS, not a POSIX mount or an MCPFS ABI.
+/// This is an in-process VFS, not a POSIX mount; the Linux products put it
+/// behind FUSE.
 public actor VirtualFilesystem {
     private struct Node: Sendable {
         let entry: Entry
@@ -132,6 +212,15 @@ public actor VirtualFilesystem {
     private var invocations: [FileHandle: InvocationState] = [:]
     private var invocationRetained = 0
 
+    /// Builds the frozen namespace from all mounts. No backend is called.
+    ///
+    /// - Parameters:
+    ///   - mounts: The mounts, each with its frozen catalog.
+    ///   - limits: Resource limits.
+    ///   - layout: How paths are arranged.
+    ///   - cache: Opt-in snapshot caching; `nil` disables it.
+    ///   - hashing: The hash used to shorten long or colliding names.
+    /// - Throws: ``FilesystemError`` for an invalid catalog or limits.
     public init(mounts: [Mount], limits: FilesystemLimits = .init(), layout: NamespaceLayout = .flat,
                 cache: FilesystemCachePolicy? = nil, hashing: NamespaceHashing? = nil) throws {
         guard limits.catalogEntries > 0, limits.catalogBytes > 0, limits.openHandles > 0,
@@ -226,7 +315,9 @@ public actor VirtualFilesystem {
         guard path.utf8.allSatisfy({ $0 < 128 }), let node = nodes[path] else { throw FilesystemError.notFound }
         return node
     }
+    /// Returns the entry at `path`.
     public func lookup(_ path: String) throws -> Entry { try node(path).entry }
+    /// Returns the entry at `path` with its frozen metadata. Never calls the backend.
     public func describe(_ path: String) throws -> EntryDescriptor {
         let n = try node(path)
         return .init(entry: n.entry, originMount: n.originMount,
@@ -243,6 +334,7 @@ public actor VirtualFilesystem {
         guard let data = handles[handle] else { throw FilesystemError.invalidHandle }
         return data.count
     }
+    /// Lists the directory at `path`.
     public func list(_ path: String) throws -> [Entry] {
         guard try node(path).entry.kind == .directory else { throw FilesystemError.notDirectory }
         return children[path] ?? []
@@ -277,6 +369,9 @@ public actor VirtualFilesystem {
         return matches.sorted { $0.path < $1.path }
     }
 
+    /// Opens a file. A resource or skill file is read once, from the cache or
+    /// the backend; every read of the handle sees that snapshot. A tool file
+    /// opens its metadata, or an invocation when the tool may be invoked.
     public func open(_ path: String) async throws -> FileHandle {
         let node = try node(path)
         guard node.entry.kind != .directory else { throw FilesystemError.isDirectory }
@@ -324,6 +419,7 @@ public actor VirtualFilesystem {
         return handle
     }
 
+    /// Reads up to `count` bytes at `offset` from an open handle.
     public func read(_ handle: FileHandle, offset: Int, count: Int) throws -> Data {
         try live()
         guard let data = handles[handle] else { throw FilesystemError.invalidHandle }
@@ -332,6 +428,7 @@ public actor VirtualFilesystem {
         return data.subdata(in: start..<(start + length))
     }
 
+    /// Releases an open handle.
     public func release(_ handle: FileHandle) throws {
         try live()
         guard let data = handles.removeValue(forKey: handle) else { throw FilesystemError.invalidHandle }
@@ -382,6 +479,8 @@ public actor VirtualFilesystem {
         }
     }
 
+    /// Returns the next result frame of a finished invocation; an empty
+    /// payload marks the end.
     public func nextInvocationFrame(_ handle: FileHandle) throws -> Data {
         try live()
         guard let state = invocations[handle] else { throw FilesystemError.invalidHandle }

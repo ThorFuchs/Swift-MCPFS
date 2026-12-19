@@ -206,7 +206,7 @@ public actor LinuxFilesystemView {
         n.descriptor.entry.kind == .tool && n.descriptor.invocationAllowed ? toolScripts?.bytes : nil
     }
     /// Read-only metadata from the frozen catalog. No backend work and no file
-    /// open. The metadata extension is an experimental Swift interface, not a
+    /// open. The `user.mcp.*` attributes are this library's own interface, not a
     /// claim of reference ABI compatibility. Oversized xattrs fail explicitly.
     public func extendedAttributeNames(_ ino: UInt64) throws -> [String] {
         let n = try node(ino)
@@ -378,7 +378,7 @@ public actor LinuxFilesystemView {
         } catch { throw LinuxFailure.translate(error) }
     }
     /// Retire the exclusive VFS. In-flight noncooperative calls are not joined;
-    /// the future FUSE session owner must cancel and join its request tasks.
+    /// the FUSE session that owns the view cancels and joins its request tasks.
     public func shutdown() async {
         if closed { return }; closed = true; handles.removeAll(); observed.removeAll()
         await vfs.shutdown()

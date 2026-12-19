@@ -10,7 +10,7 @@ import MCPFilesystem
 
 public extension NamespaceHashing {
     /// SHA-256 from the platform crypto provider (CryptoKit, or swift-crypto
-    /// on Linux). Passing it to ``MCPFilesystem/VirtualFilesystem`` opts in to
+    /// on Linux). Passing it to `VirtualFilesystem` opts in to
     /// hashing of names longer than a path component allows.
     static var sdkSHA256: Self { .init { Data(SHA256.hash(data: $0)) } }
 }

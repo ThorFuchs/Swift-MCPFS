@@ -5,8 +5,15 @@ import Foundation
 /// backend. Entries never cross mount or read-kind boundaries. A backend must
 /// not advertise a cache lifetime for data that cannot safely be reused.
 public struct FilesystemCachePolicy: Sendable {
-    public let maximumEntries: Int, maximumBytes: Int
+    /// The most cached snapshots.
+    public let maximumEntries: Int
+    /// The most cached bytes in total.
+    public let maximumBytes: Int
+    /// The longest any snapshot stays cached, at most 30 seconds.
     public let maximumTTL: Duration
+    /// Creates a cache policy.
+    /// - Throws: ``FilesystemError/invalidCatalog`` when a value is not
+    ///   positive or `maximumTTL` exceeds 30 seconds.
     public init(maximumEntries: Int = 256, maximumBytes: Int = 16_777_216,
                 maximumTTL: Duration = .seconds(30)) throws {
         guard maximumEntries > 0, maximumBytes > 0, maximumTTL > .zero,
@@ -15,15 +22,19 @@ public struct FilesystemCachePolicy: Sendable {
     }
 }
 
+/// The bytes of one resource or skill-file read, with how long they may be cached.
 public struct ResourceSnapshot: Sendable {
+    /// The file bytes.
     public let bytes: Data
     /// Nil or nonpositive means no cache admission. No implicit default TTL.
     public let cacheLifetime: Duration?
     /// Optional absolute freshness deadline from the backend receipt boundary.
     public let cacheDeadline: ContinuousClock.Instant?
+    /// Creates a snapshot. Without a lifetime or deadline it is never cached.
     public init(bytes: Data, cacheLifetime: Duration? = nil, cacheDeadline: ContinuousClock.Instant? = nil) {
         self.bytes = bytes; self.cacheLifetime = cacheLifetime; self.cacheDeadline = cacheDeadline
     }
+    /// How long the snapshot may still be cached at `now`, or `nil` if not at all.
     public func remainingLifetime(at now: ContinuousClock.Instant) -> Duration? {
         if let deadline = cacheDeadline {
             let remaining = now.duration(to: deadline)

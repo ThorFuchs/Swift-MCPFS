@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import Foundation
 
-/// Shared experimental CLI grammar. Neither parsing nor help has side effects.
+/// Which command set a CLI offers. Neither parsing nor help has side effects.
 public enum CLIProfile: Sendable {
     /// The portable command set: no mounting.
     case portable

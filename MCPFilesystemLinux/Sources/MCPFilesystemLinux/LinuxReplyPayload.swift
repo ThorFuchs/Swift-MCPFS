@@ -3,7 +3,7 @@ import Foundation
 import Glibc
 import CLinuxMCPFS
 
-/// Native Linux FUSE reply payloads for a future negotiated dispatcher.
+/// Native Linux FUSE reply bodies, as ``FuseSession`` sends them.
 /// No request header, session negotiation, syscall, or mount is performed here.
 public enum LinuxReplyPayload {
     private static func encode(kind: Int, _ writer: (UnsafeMutablePointer<UInt8>?, Int) -> Int32) throws -> Data {
