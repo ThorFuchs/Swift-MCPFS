@@ -5,6 +5,7 @@ import Glibc
 /// Restricted native-endian Linux FUSE 7.31 wire subset. Layouts are checked
 /// against installed UAPI headers by FuseABIAssertions.c.
 public enum FuseWire {
+    /// The largest FUSE packet the driver reads or writes: 1 MiB plus header room.
     public static let maximumPacket = 1_048_576 + 4096
     static func value<T: FixedWidthInteger>(_ type: T.Type, _ bytes: Data, _ offset: Int) throws -> T {
         guard offset >= 0, offset <= bytes.count, MemoryLayout<T>.size <= bytes.count - offset else { throw LinuxFailure(EPROTO) }

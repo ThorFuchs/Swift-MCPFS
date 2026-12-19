@@ -66,11 +66,19 @@ struct BrokerAnchor: Sendable {
     }
 }
 
+/// The result of a successful ``LinuxMountBroker/acquire()``.
 public struct BrokerHandoff: Sendable {
+    /// The FUSE device descriptor for the new mount. Hand it to the driver.
     public let descriptor: LinuxOwnedDescriptor
+    /// Removes the mount. Call it once, after the device is closed and the
+    /// driver has joined. It throws ``MountBrokerError/cleanupHold`` when the
+    /// mount cannot be proven gone.
     public let finalize: @Sendable () async throws -> Void
 }
 
+/// Creates and removes exactly one FUSE mount through the trusted
+/// `fusermount3` helper, for an unprivileged foreground process.
+///
 /// One foreground mount, no lazy/forced unmount, no path-based standalone
 /// unmount. The caller must close the device and join the driver before finalize.
 /// OS helper success and mountinfo identity jointly authorize the handoff;
@@ -81,8 +89,14 @@ public actor LinuxMountBroker {
     private let source = "mcpfs-" + UUID().uuidString.lowercased()
     private var used = false, finalized = false
     private var record: MountRecord?
+    /// The last failure of ``acquire()`` or of the handoff's finalize, if any.
     public private(set) var failure: MountBrokerError?
     private static let helper = "/usr/bin/fusermount3"
+    /// Checks the identity, the helper, `/dev/fuse` and the mountpoint.
+    ///
+    /// - Parameter plan: The mount plan. Only HTTP servers without executable
+    ///   tools are supported.
+    /// - Throws: ``MountBrokerError`` when any check fails.
     public init(plan: MountPlan) throws {
         guard getuid() == geteuid(), getgid() == getegid(), geteuid() != 0 else {
             throw MountBrokerError.privilegedIdentity
@@ -102,6 +116,10 @@ public actor LinuxMountBroker {
         guard table.related(plan.mountpoint).isEmpty else { throw MountBrokerError.alreadyMounted }
         anchor = a; gid = getegid()
     }
+    /// Mounts the plan's mountpoint and returns the device descriptor.
+    ///
+    /// Call it at most once. On failure the broker removes any mount it
+    /// created, or throws ``MountBrokerError/cleanupHold`` when it cannot.
     public func acquire() throws -> BrokerHandoff {
         do { return try performAcquire() }
         catch {
@@ -177,8 +195,10 @@ public actor LinuxMountBroker {
 /// Install process-global stop handlers only in the dedicated foreground CLI.
 /// They latch INT/TERM and never run Swift or mutate descriptors in a handler.
 public enum ForegroundStop {
+    /// Installs the SIGINT and SIGTERM handlers. Call it once, early.
     public static func install() throws {
         guard mcpfs_install_stop_signals() == 0 else { throw MountBrokerError.helperFailed }
     }
+    /// Whether SIGINT or SIGTERM arrived since ``install()``.
     public static var requested: Bool { mcpfs_stop_requested() != 0 }
 }

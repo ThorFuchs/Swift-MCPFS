@@ -6,6 +6,12 @@ import Glibc
 /// into executable code. The owner must keep the trusted helper path stable.
 public struct ToolScriptProjection: Sendable {
     let bytes: Data
+    /// Creates the projection for an absolute helper path.
+    ///
+    /// - Parameter helperPath: An absolute path of 2 to 4096 bytes, made only
+    ///   of ASCII letters, digits, `/`, `.`, `-` and `_`, without empty, `.` or
+    ///   `..` components.
+    /// - Throws: ``LinuxFailure`` with `EINVAL` for any other path.
     public init(helperPath: String) throws {
         let path = Array(helperPath.utf8)
         guard (2...4096).contains(path.count), path.first == 47,

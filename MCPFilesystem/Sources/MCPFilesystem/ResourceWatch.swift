@@ -1,8 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 import Foundation
 
+/// A change that a resource watch reported.
 public enum ResourceChange: Sendable, Equatable {
+    /// The resource with this URI changed; drop its cached snapshot.
     case updated(String)
+    /// Something a document depends on changed; drop every cached snapshot
+    /// of the mount.
     case invalidateAll
     /// A frozen catalog must be retired; do not silently republish it.
     case catalogChanged
@@ -12,9 +16,13 @@ public enum ResourceChange: Sendable, Equatable {
 /// subscription validation; this layer requires the entire host-requested watch
 /// set. Partial acknowledgement is not proof of cache freshness.
 public struct ResourceWatchPlan: Sendable {
+    /// The resource URIs to watch.
     public let uris: [String]
+    /// Whether to watch for catalog changes.
     public let catalogChanges: Bool
     private let keys: Set<Data>
+    /// Creates a plan. Every URI must be admitted (`allowed`), distinct and
+    /// not a skill URI, and the plan must watch something.
     public init(uris: [String], catalogChanges: Bool, allowed: Set<Data>,
                 maximumURIs: Int = 256, maximumBytes: Int = 65_536) throws {
         guard (1...256).contains(maximumURIs), (1...65_536).contains(maximumBytes),
@@ -31,6 +39,7 @@ public struct ResourceWatchPlan: Sendable {
         }
         self.uris = uris; self.catalogChanges = catalogChanges; self.keys = keys
     }
+    /// Whether an acknowledged filter is exactly this plan, in any order.
     public func matches(uris: [String], catalogChanges: Bool) -> Bool {
         guard self.catalogChanges == catalogChanges, uris.count == keys.count else { return false }
         let offered = Set(uris.map { Data($0.utf8) })
@@ -49,6 +58,7 @@ public actor ResourceWatch {
     private var claimed = false
     private let plan: ResourceWatchPlan
     private let representation: ResourceRepresentation
+    /// Creates a watch awaiting its acknowledgement.
     public init(plan: ResourceWatchPlan, representation: ResourceRepresentation = .exactSingle) {
         self.plan = plan; self.representation = representation
     }
@@ -57,6 +67,8 @@ public actor ResourceWatch {
         guard state == .awaiting, !claimed else { throw ResourceFidelityError.watchEnded }
         claimed = true
     }
+    /// Records the server's acknowledgement. The watch becomes live only if
+    /// the acknowledged filter is exactly the plan; otherwise it ends.
     public func acknowledge(uris: [String], catalogChanges: Bool) throws {
         guard state == .awaiting else { state = .ended; throw ResourceFidelityError.watchEnded }
         guard plan.matches(uris: uris, catalogChanges: catalogChanges) else {
@@ -64,6 +76,8 @@ public actor ResourceWatch {
         }
         state = .live
     }
+    /// Admits an update event and returns the change to apply. An event
+    /// before the acknowledgement or outside the plan ends the watch.
     public func updated(_ uri: String) throws -> ResourceChange {
         guard state == .live else { state = .ended; throw ResourceFidelityError.watchNotAcknowledged }
         guard plan.contains(uri) else { state = .ended; throw ResourceFidelityError.unexpectedEvent }
@@ -71,10 +85,12 @@ public actor ResourceWatch {
         // than assume only the requested URI participates in the snapshot.
         return representation != .exactSingle ? .invalidateAll : .updated(uri)
     }
+    /// Admits a catalog change, which ends the watch.
     public func catalogChanged() throws -> ResourceChange {
         guard state == .live, plan.catalogChanges else { state = .ended; throw ResourceFidelityError.unexpectedEvent }
         state = .ended; return .catalogChanged
     }
+    /// Ends the watch for good.
     public func end() { state = .ended }
     /// Called only with a positive, already validated TTL, safely converted by
     /// the SDK owner. No cross-mount reuse even for a wire "public" hint.
@@ -85,6 +101,9 @@ public actor ResourceWatch {
     public func permitsCache(uri: String) -> Bool {
         state == .live && representation == .exactSingle && plan.contains(uri)
     }
+    /// The cache lifetime for a snapshot of `uri`: the shortest of the
+    /// server's TTL, `maximumTTL` and 30 seconds, or `nil` when the live watch
+    /// does not cover it.
     public func lifetime(uri: String, validatedTTL: Duration?, maximumTTL: Duration) -> Duration? {
         guard permitsCache(uri: uri),
               let ttl = validatedTTL, ttl > .zero, maximumTTL > .zero else { return nil }

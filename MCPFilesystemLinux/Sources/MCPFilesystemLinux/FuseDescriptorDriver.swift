@@ -7,10 +7,29 @@ import Glibc
 /// and closes only after the session has joined its admitted work. The owner
 /// remains responsible for mount and unmount. No libfuse or privileged syscall.
 public enum FuseDescriptorDriver {
-    public enum Channel: Sendable { case device, testSocket }
-    public struct Receipt: Sendable {
-        public let negotiated: Bool, destroyed: Bool
+    /// What kind of descriptor the driver serves.
+    public enum Channel: Sendable {
+        /// A descriptor opened on `/dev/fuse`. The driver checks the device identity.
+        case device
+        /// A `SOCK_SEQPACKET` socket for tests. Never use it for a real mount.
+        case testSocket
     }
+    /// How a served session ended.
+    public struct Receipt: Sendable {
+        /// Whether the kernel completed `FUSE_INIT`.
+        public let negotiated: Bool
+        /// Whether the kernel sent `FUSE_DESTROY`.
+        public let destroyed: Bool
+    }
+    /// Serves `view` on the descriptor until the kernel ends the session or the
+    /// task is cancelled, then closes the descriptor.
+    ///
+    /// - Parameters:
+    ///   - fd: The descriptor to adopt. The driver closes it in every case.
+    ///   - view: The filesystem view to serve.
+    ///   - owner: The only user ID whose requests are answered.
+    ///   - channel: The kind of descriptor; ``Channel/device`` in production.
+    /// - Returns: Whether the session was negotiated and destroyed.
     public static func serveOwned(_ fd: Int32, view: LinuxFilesystemView, owner: UInt32,
                                   channel: Channel = .device) async throws -> Receipt {
         guard fd >= 3 else { throw LinuxFailure(EINVAL) }

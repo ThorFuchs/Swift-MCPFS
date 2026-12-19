@@ -1,14 +1,24 @@
 // SPDX-License-Identifier: Apache-2.0
 import Foundation
 
-/// Flat is the original experimental layout. Hierarchical uses the named-server
-/// path rules of OpenAI MCPFS for bounded names, without OS mount semantics.
-public enum NamespaceLayout: Sendable { case flat, hierarchical, merged }
+/// How a ``VirtualFilesystem`` arranges its paths.
+public enum NamespaceLayout: Sendable {
+    /// `/<mount>/resources`, `/<mount>/tools` and `/<mount>/skills`, the
+    /// original layout.
+    case flat
+    /// One directory per server, using the named-server path rules of
+    /// OpenAI MCPFS for bounded names.
+    case hierarchical
+    /// `/resources`, `/tools` and `/skills` across all servers, plus one
+    /// directory per server.
+    case merged
+}
 
 /// A host-supplied SHA-256 implementation. No independent crypto engine in the VFS.
 /// The provider must return the 32-byte digest of the exact supplied bytes.
 public struct NamespaceHashing: Sendable {
     private let sha256: @Sendable (Data) throws -> Data
+    /// Creates hashing from a SHA-256 function that returns 32 bytes.
     public init(sha256: @escaping @Sendable (Data) throws -> Data) { self.sha256 = sha256 }
     func name(_ prefix: String, bytes: Data) throws -> String {
         let digest = try sha256(bytes)
@@ -23,6 +33,8 @@ public struct NamespaceHashing: Sendable {
 /// Long names require explicit hashing; bounded raw input is a local policy.
 public enum NamespaceProjection {
     private static let maximumInput = 65_536
+    /// Encodes `text` as one safe path component: reserved bytes are escaped,
+    /// and names over 255 bytes are hashed (which needs `hashing`).
     public static func component(_ text: String, hashing: NamespaceHashing? = nil) throws -> String {
         try encode(text.utf8, hashing: hashing)
     }

@@ -23,13 +23,18 @@ import Foundation
     }
 }
 
-@Test func mountRequiresNativeOptIn() throws {
-    let args = ["mount", "--experimental-native", "http://127.0.0.1:1234/mcp", "/tmp/mcp", "--resources"]
+@Test func mountIsNativeOnly() throws {
+    let args = ["mount", "http://127.0.0.1:1234/mcp", "/tmp/mcp", "--resources"]
     #expect(throws: CLIError.unavailable) { try CommandSurface.parse(args, profile: .portable) }
-    #expect(throws: CLIError.mountOptInRequired) { try CommandSurface.parse(["mount", "https://example.test", "/tmp/mcp"], profile: .native) }
     guard case .mount(let plan) = try CommandSurface.parse(args, profile: .native) else { Issue.record("expected mount"); return }
     #expect(plan.mountpoint == "/tmp/mcp" && plan.servers[0].resources)
-    #expect(throws: CLIError.invalidPlan(.invalidSyntax)) { try CommandSurface.parse(["mount", "--experimental-native"], profile: .native) }
+    #expect(throws: CLIError.invalidPlan(.invalidSyntax)) { try CommandSurface.parse(["mount"], profile: .native) }
+    // The release-candidate opt-in flag is gone; it is now an unknown argument.
+    #expect(throws: CLIError.self) {
+        try CommandSurface.parse(["mount", "--experimental-native", "https://example.test", "/tmp/mcp"], profile: .native)
+    }
+    #expect(CommandSurface.usage(profile: .native).contains(CommandSurface.version))
+    #expect(!CommandSurface.usage(profile: .native, topic: .mount).contains("experimental"))
 }
 
 @Test(arguments: ["mount", "unmount", "invoke", "search", "inspect"]) func portableRuntimeCommandsRemainFailClosed(command: String) {

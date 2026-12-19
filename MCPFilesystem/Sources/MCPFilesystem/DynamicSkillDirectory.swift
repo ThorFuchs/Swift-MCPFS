@@ -4,8 +4,11 @@ import Foundation
 /// Directory entries already admitted by the SDK extension owner. A dynamic
 /// declaration is NOT a digest-bearing fixed manifest and never grants execution.
 public struct DynamicSkillChild: Sendable {
+    /// The child's `skill://` URI. A URI ending in `/` is a subdirectory.
     public let uri: String
+    /// The child's MIME type, if any.
     public let mimeType: String?
+    /// Creates a directory entry.
     public init(uri: String, mimeType: String? = nil) { self.uri = uri; self.mimeType = mimeType }
 }
 
@@ -13,7 +16,9 @@ public struct DynamicSkillChild: Sendable {
 /// Construct only after explicit dynamic-skill opt-in and directoryRead=true.
 /// Directory pages must be supplied in order by the SDK owner. No fetches here.
 public struct DynamicSkillDirectory: Sendable {
+    /// The skill's `SKILL.md` URI.
     public let root: String
+    /// The identity of the originating server's mount.
     public let origin: UUID
     private let directory: Data
     private let maximumFiles: Int, maximumEntries: Int, maximumPages: Int, maximumBytes: Int, maximumDepth: Int
@@ -23,6 +28,18 @@ public struct DynamicSkillDirectory: Sendable {
     private var active: Data?, expectedCursor: Data?, cursors: Set<Data> = []
     private var pages = 0, used = 0
 
+    /// Starts a discovery transaction for one dynamic skill.
+    ///
+    /// - Parameters:
+    ///   - root: The skill's `SKILL.md` URI.
+    ///   - origin: The identity of the originating server's mount.
+    ///   - fixedKeys: URIs owned by fixed manifests; the dynamic tree may not
+    ///     overlap them.
+    ///   - maximumFiles: The most files.
+    ///   - maximumEntries: The most directory entries, files included.
+    ///   - maximumPages: The most listing pages.
+    ///   - maximumBytes: The most URI bytes in total.
+    ///   - maximumDepth: The deepest nesting, 1 to 32.
     public init(root: String, origin: UUID, fixedKeys: Set<Data> = [], maximumFiles: Int = 512,
                 maximumEntries: Int = 1024, maximumPages: Int = 128,
                 maximumBytes: Int = 4_194_304, maximumDepth: Int = 32) throws {
@@ -52,8 +69,10 @@ public struct DynamicSkillDirectory: Sendable {
     public var nextDirectory: String? {
         (active ?? pending.min(by: { $0.lexicographicallyPrecedes($1) })).map { String(decoding: $0, as: UTF8.self) }
     }
+    /// The cursor to send with the next page of ``nextDirectory``, if any.
     public var nextCursor: String? { expectedCursor.map { String(decoding: $0, as: UTF8.self) } }
 
+    /// Admits one listing page of ``nextDirectory``. On failure nothing changes.
     public mutating func admit(directory uri: String, cursor: String?, children: [DynamicSkillChild], nextCursor: String?) throws {
         // Atomic publication of each page; on any failure leave the ledger as-is.
         var next = self
@@ -151,11 +170,15 @@ public struct DynamicSkillDirectory: Sendable {
 /// subtrees cannot overlap each other or any retained fixed-manifest claims.
 /// No URI scheme or matching name can confer another server's authority.
 public struct DynamicSkillRegistry: Sendable {
+    /// The identity of the mount whose skills this registry holds.
     public let origin: UUID
     private let fixedKeys: Set<Data>
     private var roots: Set<Data> = []
+    /// Every admitted file: URI bytes to the owning `SKILL.md` URI.
     public private(set) var files: [Data: String] = [:]
+    /// Creates an empty registry for one mount.
     public init(origin: UUID, fixedKeys: Set<Data> = []) { self.origin = origin; self.fixedKeys = fixedKeys }
+    /// Registers a complete directory, charging its files to `budget`.
     public mutating func register(_ tree: DynamicSkillDirectory, budget: inout CatalogDiscoveryBudget) throws {
         guard tree.origin == origin else { throw ResourceFidelityError.conflictingSkillAuthority }
         let root = Data(tree.root.utf8.dropLast(9))

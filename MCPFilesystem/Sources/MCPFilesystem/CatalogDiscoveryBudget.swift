@@ -9,6 +9,7 @@ public struct CatalogDiscoveryBudget: Sendable {
     private var cursors: Set<Data> = []
     private var identities: [String: Set<Data>] = [:]
 
+    /// Creates a budget. Every limit must be positive.
     public init(maximumPages: Int, maximumEntries: Int, maximumBytes: Int) throws {
         guard maximumPages > 0, maximumEntries > 0, maximumBytes > 0 else { throw FilesystemError.invalidCatalog }
         self.maximumPages = maximumPages; self.maximumEntries = maximumEntries; self.maximumBytes = maximumBytes
@@ -17,12 +18,16 @@ public struct CatalogDiscoveryBudget: Sendable {
     /// Reset cursor cycle detection, but never refund the global page or byte budget.
     public mutating func beginListing() { cursors.removeAll() }
 
+    /// Charges one listing page.
+    /// - Throws: ``FilesystemError/limitExceeded`` past the page limit.
     public mutating func beginPage() throws {
         try Task.checkCancellation()
         guard pages < maximumPages else { throw FilesystemError.limitExceeded }
         pages += 1
     }
 
+    /// Admits a page's next cursor and returns it, or `nil` at the end.
+    /// - Throws: ``FilesystemError/invalidCatalog`` when a cursor repeats.
     public mutating func continuation(_ cursor: String?) throws -> String? {
         try Task.checkCancellation()
         guard let cursor else { return nil }

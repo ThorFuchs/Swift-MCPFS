@@ -3,16 +3,40 @@ import Foundation
 
 /// This slice admits HTTPS and literal loopback HTTP only. All other transports
 /// fail before credentials are read or a session is constructed.
+/// An `Int` is the index of the refused server in the plan.
 public enum HTTPRuntimeAdmissionError: Error, Equatable, Sendable {
-    case stdioNotAdmitted(Int), cleartextNotAdmitted(Int), invalidEndpoint(Int)
-    case sharedCredentialReference(Int), missingCredential(Int), invalidCredential(Int)
+    /// The server uses STDIO, which this runtime does not admit.
+    case stdioNotAdmitted(Int)
+    /// The server uses plain HTTP to a host other than literal loopback.
+    case cleartextNotAdmitted(Int)
+    /// The endpoint URL is not acceptable.
+    case invalidEndpoint(Int)
+    /// Two servers name the same credential reference.
+    case sharedCredentialReference(Int)
+    /// The credential reference resolved to nothing.
+    case missingCredential(Int)
+    /// The credential is empty or not a valid bearer token.
+    case invalidCredential(Int)
+    /// Two servers resolved to the same credential value.
     case sharedCredentialValue(Int)
 }
 
+/// One admitted HTTP server, with its credential resolved. Its descriptions
+/// are redacted so the credential never reaches a log.
 public struct HTTPRuntimeServer: Sendable, CustomStringConvertible, CustomDebugStringConvertible {
+    /// The server's mount name.
     public let name: String
+    /// The admitted MCP endpoint URL.
     public let endpoint: URL
-    public let resources: Bool, skills: Bool, tools: Bool, executableTools: Bool
+    /// Whether resources are projected.
+    public let resources: Bool
+    /// Whether skills are projected.
+    public let skills: Bool
+    /// Whether tools are projected.
+    public let tools: Bool
+    /// Whether projected tools may be executed.
+    public let executableTools: Bool
+    /// The UTF-8 names of the tools that may be executed.
     public let allowedTools: Set<Data>
     private let bearer: String?
 
@@ -29,10 +53,13 @@ public struct HTTPRuntimeServer: Sendable, CustomStringConvertible, CustomDebugS
         return [("Authorization", "Bearer " + bearer)]
     }
 
+    /// Always `HTTPRuntimeServer(redacted)`.
     public var description: String { "HTTPRuntimeServer(redacted)" }
+    /// Always `HTTPRuntimeServer(redacted)`.
     public var debugDescription: String { description }
 }
 
+/// Admits the HTTP servers of a plan and resolves their credentials.
 public enum HTTPRuntimeAdmission {
     /// Validate every server first, then resolve only explicit, distinct credential
     /// references once. No process spawn, DNS, HTTP or implicit credential source.

@@ -1,13 +1,27 @@
 // SPDX-License-Identifier: Apache-2.0
 import Foundation
 
+/// Why a fixed skill manifest was refused.
 public enum SkillAuthorityError: Error, Equatable, Sendable {
-    case invalidManifest, duplicateManifest, conflictingFile, incompleteNestedManifest
+    /// The root or a file entry is malformed.
+    case invalidManifest
+    /// The same skill root was registered twice.
+    case duplicateManifest
+    /// Two manifests declare the same file with a different digest or size.
+    case conflictingFile
+    /// A nested skill's files are not all declared by its own manifest.
+    case incompleteNestedManifest
 }
 
+/// One file declared by a fixed skill manifest.
 public struct FixedSkillFile: Sendable {
-    public let uri: String, digest: String
+    /// The file's `skill://` URI.
+    public let uri: String
+    /// The file's digest, `sha256:` and 64 lowercase hex digits.
+    public let digest: String
+    /// The file's size in bytes.
     public let size: Int
+    /// Creates a file declaration.
     public init(uri: String, digest: String, size: Int) { self.uri = uri; self.digest = digest; self.size = size }
 }
 
@@ -15,12 +29,17 @@ public struct FixedSkillFile: Sendable {
 /// The deepest declaring root owns verification, irrespective of page order.
 /// This is authority selection only: SDK SkillsClient must verify actual bytes.
 public struct FixedSkillAuthority: Sendable {
+    /// The manifest chosen to verify one file.
     public struct Selection: Sendable {
+        /// The `SKILL.md` URI of the owning manifest.
         public let root: String
+        /// The file as that manifest declares it.
         public let file: FixedSkillFile
     }
+    /// The owning manifest of every file, keyed by the file URI's UTF-8 bytes.
     public private(set) var selections: [Data: Selection] = [:]
     private var manifests: [Data: Set<Data>] = [:]
+    /// Creates an empty authority.
     public init() {}
 
     private static func valid(_ uri: String) -> Bool {

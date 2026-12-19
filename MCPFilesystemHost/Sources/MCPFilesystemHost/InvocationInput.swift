@@ -1,20 +1,36 @@
 // SPDX-License-Identifier: Apache-2.0
 import Foundation
 
+/// Why tool arguments were refused.
 public enum InvocationInputError: String, Error, Equatable, Sendable {
-    case invalidSyntax, invalidJSON, inputLimit, invalidName, duplicateName
+    /// The argument flags are not recognized.
+    case invalidSyntax
+    /// A value is not valid JSON, or the whole input is not a JSON object.
+    case invalidJSON
+    /// The input exceeds a size or count limit.
+    case inputLimit
+    /// An argument name is empty, too long or not acceptable.
+    case invalidName
+    /// An argument name appears twice.
+    case duplicateName
 }
 
 /// Input admission and assembly only. Parsing never reads stdin, opens a tool,
 /// or submits RUN. Foundation validates JSON; original value bytes are retained.
 public enum InvocationInput: Equatable, Sendable {
+    /// A JSON object assembled from the command line.
     case bytes(Data)
+    /// The JSON object is read from standard input.
     case standardInput
 
+    /// The largest input, in bytes (1 MiB).
     public static let maximumBytes = 1_048_576
+    /// The most named arguments.
     public static let maximumNamedArguments = 256
+    /// The longest argument name, in bytes.
     public static let maximumNameBytes = 1024
 
+    /// Parses `--stdin`, `--json OBJECT` or named arguments.
     public static func parse(_ args: [String]) throws -> Self {
         if args == ["--stdin"] { return .standardInput }
         if args.count == 2, args[0] == "--json" {

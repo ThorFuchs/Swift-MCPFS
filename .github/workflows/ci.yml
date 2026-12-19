@@ -5,6 +5,9 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+  schedule:
+    # Weekly, so new releases of dependencies within the pinned ranges are noticed.
+    - cron: "17 5 * * 1"
 
 permissions:
   contents: read
@@ -26,8 +29,40 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: swift --version
-      - name: Build and test root package
-        run: swift test -c ${{ matrix.config }} --force-resolved-versions
+      - name: Build and test (all products, lock must stay unchanged)
+        run: |
+          sha256sum Package.resolved > /tmp/lock.sha256
+          swift test -c ${{ matrix.config }} --force-resolved-versions
+          sha256sum -c /tmp/lock.sha256
+
+  # RealMountTests mount through the kernel with the mount broker and the
+  # setuid fusermount3 helper. They need a non-root user and /dev/fuse, so they
+  # are skipped in the root jobs above and run here.
+  real-mount-linux:
+    name: Real FUSE mount (Linux x86_64, Swift 6.2.3, non-root)
+    runs-on: ubuntu-24.04
+    container:
+      image: swift:6.2.3-noble
+      options: --device /dev/fuse --cap-add SYS_ADMIN --security-opt apparmor:unconfined
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install fuse3 and create a test user
+        run: |
+          apt-get update -q && apt-get install -yq fuse3
+          chmod 666 /dev/fuse
+          useradd -m mcpfs
+          chown -R mcpfs "$GITHUB_WORKSPACE"
+      - name: Mount, serve and unmount through the kernel
+        run: su mcpfs -c "MCPFS_REQUIRE_REAL_MOUNT=1 swift test --force-resolved-versions --filter 'RealMount|realMount'"
+
+  docs:
+    name: Documentation (DocC, warnings as errors)
+    runs-on: ubuntu-24.04
+    container: swift:6.2.3-noble
+    steps:
+      - uses: actions/checkout@v4
+      - run: swift package resolve --force-resolved-versions
+      - run: Scripts/docs.sh all
 
   core-macos:
     name: Core (macOS)
@@ -41,25 +76,5 @@ jobs:
           XCODE=$(ls -d /Applications/Xcode_26*.app | grep -v -i beta | sort -V | tail -1)
           sudo xcode-select -s "$XCODE/Contents/Developer"
       - run: swift --version
-      - name: Build and test root package (MCPFilesystem, MCPFilesystemHost)
+      - name: Build and test (MCPFilesystem, MCPFilesystemHost, MCPFilesystemSDK)
         run: swift test --force-resolved-versions
-
-  # MCPFilesystemSDK and MCPFilesystemRuntime still build against the retired
-  # Swift-MCP-SDK @832bab1 until phases M2/M3. Their committed Package.resolved
-  # holds the pins MCPFS was qualified with; --force-resolved-versions fails on drift.
-  pre-port-linux:
-    name: Pre-port ${{ matrix.package }} (Linux x86_64, Swift 6.4.2)
-    runs-on: ubuntu-24.04
-    container: swift:6.4.2-noble
-    strategy:
-      fail-fast: false
-      matrix:
-        package: [MCPFilesystemSDK, MCPFilesystemRuntime]
-    steps:
-      - uses: actions/checkout@v4
-      - name: Build and test, lock must stay unchanged
-        working-directory: ${{ matrix.package }}
-        run: |
-          sha256sum Package.resolved > /tmp/lock.sha256
-          swift test --force-resolved-versions
-          sha256sum -c /tmp/lock.sha256

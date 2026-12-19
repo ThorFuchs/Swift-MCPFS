@@ -1,10 +1,41 @@
 // SPDX-License-Identifier: Apache-2.0
 import Foundation
 
+/// Why the mount broker refused or stopped a mount.
+///
+/// ``cleanupHold`` is the one failure that leaves work for an operator: the
+/// broker could not prove that the mount it created is gone, so it refused to
+/// guess and left it in place.
 public enum MountBrokerError: String, Error, Equatable, Sendable {
-    case privilegedIdentity, unsafePath, namespaceChanged, mountTableInvalid
-    case alreadyMounted, identityMismatch, sharedParent, helperUnavailable, helperFailed
-    case helperNotJoined, invalidDevice, cleanupHold, alreadyUsed, unsupportedPlan
+    /// The process runs as root or with differing real and effective IDs.
+    case privilegedIdentity
+    /// The mountpoint or one of its ancestors is not a safe, private path.
+    case unsafePath
+    /// The mount namespace changed while the broker was working.
+    case namespaceChanged
+    /// `/proc/self/mountinfo` could not be read or parsed within its limits.
+    case mountTableInvalid
+    /// Something is already mounted at or below the mountpoint.
+    case alreadyMounted
+    /// The mountpoint, its parent or the new mount does not match what the
+    /// broker recorded.
+    case identityMismatch
+    /// The mountpoint's parent is a shared mount, so the mount could propagate.
+    case sharedParent
+    /// The trusted `fusermount3` helper is missing or not trusted.
+    case helperUnavailable
+    /// The helper ran but did not create the mount.
+    case helperFailed
+    /// The helper process could not be joined within its deadline.
+    case helperNotJoined
+    /// `/dev/fuse` or the received descriptor is not a FUSE device.
+    case invalidDevice
+    /// The broker could not prove its mount was removed and left it in place.
+    case cleanupHold
+    /// The broker was already used; each broker mounts exactly once.
+    case alreadyUsed
+    /// The plan has servers or tools that the broker does not support.
+    case unsupportedPlan
 }
 
 /// Linux mountinfo observation, not a capability to unmount a path.

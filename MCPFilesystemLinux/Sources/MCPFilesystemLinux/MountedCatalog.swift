@@ -3,15 +3,32 @@ import Foundation
 import Glibc
 import CLinuxMCPFS
 
+/// One file of a mounted MCPFS catalog, as its extended attributes describe it.
 public struct MountedEntry: Codable, Equatable, Sendable {
-    public enum Kind: String, Codable, Hashable, Sendable { case resource, tool, skill }
+    /// What the file projects.
+    public enum Kind: String, Codable, Hashable, Sendable {
+        /// An MCP resource.
+        case resource
+        /// An MCP tool.
+        case tool
+        /// A file of an MCP skill.
+        case skill
+    }
+    /// The absolute path of the file.
     public let path: String
+    /// What the file projects.
     public let kind: Kind
+    /// The server's own key: a resource URI, tool name or skill URI.
     public let remoteKey: String
+    /// The name of the mount (server) the file comes from.
     public let origin: String
+    /// The server's display name, if it gave one.
     public let displayName: String?
+    /// The server's description, if it gave one.
     public let summary: String?
+    /// The size of the tool's metadata attribute, for tools.
     public let toolMetadataBytes: Int?
+    /// Whether the tool's metadata can be read as help text.
     public var toolHelpAvailable: Bool {
         kind == .tool && toolMetadataBytes.map { (0...MountedCatalog.maximumAttributeBytes).contains($0) } == true
     }
@@ -19,6 +36,7 @@ public struct MountedEntry: Codable, Equatable, Sendable {
     enum CodingKeys: String, CodingKey {
         case path, kind, remoteKey, origin, displayName, summary, toolMetadataBytes, toolHelpAvailable
     }
+    /// Encodes the entry, including ``toolHelpAvailable``.
     public func encode(to encoder: any Encoder) throws {
         var fields = encoder.container(keyedBy: CodingKeys.self)
         try fields.encode(path, forKey: .path)
@@ -30,6 +48,7 @@ public struct MountedEntry: Codable, Equatable, Sendable {
         try fields.encodeIfPresent(toolMetadataBytes, forKey: .toolMetadataBytes)
         try fields.encode(toolHelpAvailable, forKey: .toolHelpAvailable)
     }
+    /// Decodes an entry. ``toolHelpAvailable`` is derived, not decoded.
     public init(from decoder: any Decoder) throws {
         let fields = try decoder.container(keyedBy: CodingKeys.self)
         path = try fields.decode(String.self, forKey: .path)
@@ -48,14 +67,27 @@ public struct MountedEntry: Codable, Equatable, Sendable {
     }
 }
 
+/// The result of searching a mounted catalog.
 public struct MountedSearchResult: Codable, Sendable {
+    /// The matching entries, sorted by path, up to the result limit.
     public let entries: [MountedEntry]
+    /// Whether more entries matched than the result limit allowed.
     public let truncated: Bool
+    /// How many entries were inspected.
     public let scannedEntries: Int
 }
 
+/// Why inspecting a mounted catalog failed.
 public enum MountedCatalogError: Error, Equatable, Sendable {
-    case invalidInput, unsupportedCatalog, invalidMetadata, limitExceeded
+    /// The path or query is not acceptable.
+    case invalidInput
+    /// The path is not on a read-only, owner-only MCPFS mount.
+    case unsupportedCatalog
+    /// An extended attribute is missing or malformed.
+    case invalidMetadata
+    /// An entry, attribute, depth or byte limit was exceeded.
+    case limitExceeded
+    /// A system call failed with this `errno`.
     case os(Int32)
 }
 
@@ -65,9 +97,13 @@ public enum MountedCatalogError: Error, Equatable, Sendable {
 /// remote server trust or the broker's full mount-option admission.
 /// The same-UID/root/host trust boundary of the foreground broker still applies.
 public enum MountedCatalog {
+    /// The most entries one listing or search inspects.
     public static let maximumEntries = 4096
+    /// The most bytes of metadata one listing or search reads (4 MiB).
     public static let maximumCatalogBytes = 4_194_304
+    /// The largest single extended attribute (64 KiB).
     public static let maximumAttributeBytes = 65_536
+    /// The deepest directory nesting that is walked.
     public static let maximumDepth = 64
 
     private static func check(_ code: Int32) throws {
@@ -128,6 +164,7 @@ public enum MountedCatalog {
                      toolMetadataBytes: metadataSize)
     }
 
+    /// Reads the metadata of one file on an MCPFS mount.
     public static func inspect(path: String) throws -> MountedEntry {
         let fd = try open(path, root: false)
         defer { _ = Glibc.close(fd) }

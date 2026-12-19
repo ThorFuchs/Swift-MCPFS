@@ -1,0 +1,49 @@
+# Changelog
+
+## 1.0.0-rc.1 (2026-12-19)
+
+First release candidate of Swift-MCPFS as its own package, built on the
+official [Swift MCP SDK](https://github.com/modelcontextprotocol/swift-sdk) 1.0.
+
+### Changed
+
+- **MCPFilesystemSDK** now runs on the official `MCP.Client` (was the retired
+  Swift-MCP-SDK client). `SDKFilesystemBackend.discover(name:client:policy:limits:)`
+  takes a connected `MCP.Client`. Both protocol eras work: the 2025-11-25
+  handshake (`resources/subscribe`) and the stateless 2026-07-28 revision
+  (`subscriptions/listen`).
+- **MCPFilesystemRuntime** connects with `AsyncHTTPClientTransport` from
+  swift-mcp-extensions 0.1 and the official client, one owned HTTP client per
+  server, no redirects and no proxy.
+- One root `Package.swift` (Swift tools 6.2) builds every product; the
+  per-package manifests are gone. `Package.resolved` is committed.
+- Watched resources are cached only when the server sends a time to live
+  (`timeToLive` on the read result), as before with `ttlMs`.
+
+### Added
+
+- Doc comments for every public declaration and a DocC catalog per library
+  (`Scripts/docs.sh`, warnings are errors).
+- `CommandSurface.version` and `LinuxHTTPMountRuntime.version` (`1.0.0-rc.1`),
+  shown by `help` and sent to servers as the client version.
+- End-to-end tests through the kernel (`RealMountTests`): broker mount,
+  runtime over HTTP, mounted-catalog search, watched and cached resources,
+  unmount. A CI job runs them as an unprivileged user.
+- Tests against a real official `Server`, in memory and over HTTP on
+  Hummingbird, for both protocol eras.
+
+### Removed
+
+- The `--experimental-native` opt-in of `swift-mcpfs-native mount` and the
+  `CLIError.mountOptInRequired` case: `mount ENDPOINT MOUNTPOINT [options]`
+  mounts directly. Help and diagnostics no longer use the campaign's
+  internal stage names; `help` shows the version.
+- The old SDK's wire-validation tests (malformed, foreign or duplicate
+  subscription acknowledgements): the official client owns that validation.
+- The HTTP fixture executable `MCPFSRuntimeHTTPFixture` and the
+  approval-gated quiet-watch test (W02).
+
+### Known limits
+
+- Linux only for mounting; the library products also build on macOS and iOS.
+- A broker mount never executes tools, and STDIO servers are not mounted.

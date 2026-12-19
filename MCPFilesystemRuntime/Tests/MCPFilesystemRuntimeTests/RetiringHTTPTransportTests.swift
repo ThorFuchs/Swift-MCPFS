@@ -1,59 +1,86 @@
 // SPDX-License-Identifier: Apache-2.0
 import Foundation
+import Logging
 import Testing
-import JSON
-import MCPClient
-import MCPProtocol
+import MCP
 import MCPFilesystemHost
 @testable import MCPFilesystemRuntime
 
-private enum ExchangeFailure: Error, Equatable { case lost }
-private actor ExchangeWitness: ClientTransport {
-    enum Mode: Sendable { case fail, waitForCancellation }
+private enum SendFailure: Error, Equatable { case lost }
+
+/// A base transport that records what is sent and fails or blocks on demand.
+private actor ScriptedTransport: Transport {
+    enum Mode: Sendable { case fail, waitForCancellation, succeed }
+    nonisolated let logger = Logger(label: "scripted")
     let mode: Mode
-    private(set) var requests: [OutgoingRequest] = []
-    nonisolated var mirrorsToolParameters: Bool { true }
-    init(_ mode: Mode) { self.mode = mode }
-    func exchange(_ request: OutgoingRequest, receive: @escaping @Sendable (Data) async throws -> Void) async throws {
-        requests.append(request)
+    private(set) var sent: [Data] = []
+    private let inbound: AsyncThrowingStream<Data, Error>
+    private let feed: AsyncThrowingStream<Data, Error>.Continuation
+    init(_ mode: Mode) {
+        self.mode = mode
+        (inbound, feed) = AsyncThrowingStream<Data, Error>.makeStream()
+    }
+    func connect() async throws {}
+    func disconnect() async { feed.finish() }
+    func send(_ data: Data, options: TransportSendOptions) async throws {
+        sent.append(data)
         switch mode {
-        case .fail: throw ExchangeFailure.lost
+        case .fail: throw SendFailure.lost
         case .waitForCancellation: try await Task.sleep(for: .seconds(3600))
+        case .succeed: return
         }
     }
-}
-private func outgoing() -> OutgoingRequest {
-    .init(id: .integer(JSONNumber(integer: 1)), method: "tools/call", name: "run",
-          body: Data(#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"run","arguments":{"n":9007199254740993}}}"#.utf8),
-          parameterHeaders: [("Mcp-Param-N", "9007199254740993")])
-}
-
-@Test func exchangeFailureLatchesAndNeverReplays() async throws {
-    let terminal = SessionTerminal(), base = ExchangeWitness(.fail)
-    let transport = RetiringHTTPTransport(base: base, terminal: terminal), request = outgoing()
-    #expect(transport.mirrorsToolParameters)
-    await #expect(throws: ExchangeFailure.lost) { try await transport.exchange(request) { _ in Issue.record("unexpected frame") } }
-    try await terminal.wait()
-    await #expect(throws: SessionTerminalError.retired) { try await transport.exchange(request) { _ in Issue.record("unexpected frame") } }
-    let observed = await base.requests
-    #expect(observed.count == 1)
-    let sent = try #require(observed.first)
-    #expect(sent.body == request.body && sent.method == request.method && sent.name == request.name)
-    #expect(sent.parameterHeaders.first?.value == "9007199254740993")
+    func receive() async -> AsyncThrowingStream<Data, Error> { inbound }
+    func deliver(_ frame: Data) { feed.yield(frame) }
+    func fail() { feed.finish(throwing: SendFailure.lost) }
+    func end() { feed.finish() }
 }
 
-@Test func ordinaryRequestCancellationDoesNotRetireTransport() async throws {
-    let terminal = SessionTerminal(), base = ExchangeWitness(.waitForCancellation)
+private let frame = Data(#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"run","arguments":{"n":9007199254740993}}}"#.utf8)
+
+@Test func sendFailureLatchesAndNeverReplays() async throws {
+    let terminal = SessionTerminal(), base = ScriptedTransport(.fail)
     let transport = RetiringHTTPTransport(base: base, terminal: terminal)
-    let worker = Task { try await transport.exchange(outgoing()) { _ in Issue.record("unexpected frame") } }
+    await #expect(throws: SendFailure.lost) { try await transport.send(frame, options: .init()) }
+    try await terminal.wait()
+    await #expect(throws: SessionTerminalError.retired) { try await transport.send(frame, options: .init()) }
+    await #expect(throws: SessionTerminalError.retired) { try await transport.connect() }
+    #expect(await base.sent == [frame])
+}
+
+@Test func ordinaryCancellationDoesNotRetireTransport() async throws {
+    let terminal = SessionTerminal(), base = ScriptedTransport(.waitForCancellation)
+    let transport = RetiringHTTPTransport(base: base, terminal: terminal)
+    let worker = Task { try await transport.send(frame, options: .init()) }
     let deadline = ContinuousClock.now.advanced(by: .seconds(2))
-    while await base.requests.isEmpty && ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(1)) }
-    let entered = await base.requests.count == 1
+    while await base.sent.isEmpty && ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(1)) }
     worker.cancel()
-    #expect(entered)
-    do { try await worker.value; Issue.record("cancelled exchange completed normally") }
-    catch is CancellationError {}
+    do { try await worker.value; Issue.record("cancelled send completed normally") } catch is CancellationError {}
     try await terminal.requireOpen()
     await terminal.retire()
     try await terminal.wait()
+}
+
+@Test func inboundFramesPassUntilTheStreamFails() async throws {
+    let terminal = SessionTerminal(), base = ScriptedTransport(.succeed)
+    let transport = RetiringHTTPTransport(base: base, terminal: terminal)
+    try await transport.connect()
+    try await transport.send(frame, options: .init())
+    var frames = await transport.receive().makeAsyncIterator()
+    await base.deliver(frame)
+    #expect(try await frames.next() == frame)
+    try await terminal.requireOpen()
+    await base.fail()
+    await #expect(throws: SendFailure.lost) { _ = try await frames.next() }
+    try await terminal.wait()
+}
+
+@Test func inboundEndRetiresTheGeneration() async throws {
+    let terminal = SessionTerminal(), base = ScriptedTransport(.succeed)
+    let transport = RetiringHTTPTransport(base: base, terminal: terminal)
+    var frames = await transport.receive().makeAsyncIterator()
+    await base.end()
+    #expect(try await frames.next() == nil)
+    try await terminal.wait()
+    await #expect(throws: SessionTerminalError.retired) { try await transport.send(frame, options: .init()) }
 }

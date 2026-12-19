@@ -14,6 +14,14 @@ public struct OwnedServer<Projection: Sendable>: Sendable {
     fileprivate let additionalMonitors: [@Sendable () async throws -> Void]
     fileprivate let close: @Sendable () async throws -> Void
 
+    /// Creates an owned server.
+    ///
+    /// - Parameters:
+    ///   - discover: Discovers the server's catalog and returns its projection.
+    ///   - monitor: Returns when the session ends; the generation then stops.
+    ///   - additionalMonitors: More watchers, such as resource watches; any
+    ///     that ends or throws stops the generation.
+    ///   - close: Retires the session and joins its workers.
     public init(discover: @escaping @Sendable () async throws -> Projection,
                 monitor: (@Sendable () async throws -> Void)? = nil,
                 additionalMonitors: [@Sendable () async throws -> Void] = [],
@@ -34,6 +42,12 @@ public struct OwnedMount: Sendable {
     fileprivate let retire: @Sendable () async throws -> Void
     fileprivate let finalize: @Sendable () async throws -> Void
 
+    /// Creates an owned mount.
+    ///
+    /// - Parameters:
+    ///   - serve: Serves the mount until it ends or is cancelled.
+    ///   - retire: Stops ingress and invalidates the view.
+    ///   - finalize: Removes the mount after everything has joined.
     public init(serve: @escaping @Sendable () async throws -> Void,
                 retire: @escaping @Sendable () async throws -> Void,
                 finalize: @escaping @Sendable () async throws -> Void) {
@@ -41,24 +55,62 @@ public struct OwnedMount: Sendable {
     }
 }
 
+/// Why a mount generation stopped. An `Int` is the index of the server in the plan.
 public enum MountStop: Equatable, Sendable {
-    case finished, cancelled, alreadyUsed
-    case acquireFailed(Int), duplicateLease(Int), discoveryFailed(Int), prepareFailed
-    case serveFailed, sessionEnded(Int), monitorFailed(Int)
+    /// Serving ended normally.
+    case finished
+    /// The task running the generation was cancelled.
+    case cancelled
+    /// ``MountGeneration/run(plan:acquire:prepare:)`` was already called.
+    case alreadyUsed
+    /// Acquiring the session of this server failed.
+    case acquireFailed(Int)
+    /// The factory returned an owned server that was already used.
+    case duplicateLease(Int)
+    /// Discovering this server's catalog failed.
+    case discoveryFailed(Int)
+    /// Building the view or handing off the mount failed.
+    case prepareFailed
+    /// Serving the mount failed.
+    case serveFailed
+    /// This server's session ended.
+    case sessionEnded(Int)
+    /// A watcher of this server ended or failed.
+    case monitorFailed(Int)
 }
 
+/// A cleanup step that failed after the generation stopped.
 public enum MountCleanupFailure: Equatable, Sendable {
-    case retire, close(Int), finalize
+    /// Retiring the mount failed.
+    case retire
+    /// Closing the session of the server at this index failed.
+    case close(Int)
+    /// Finalizing (unmounting) failed.
+    case finalize
 }
 
 /// Deliberately excludes endpoint strings, credentials and arbitrary error text.
 /// Counts are stage receipts, not proof of kernel mount or remote rollback.
 public struct MountRunReceipt: Equatable, Sendable {
+    /// Why the generation stopped.
     public let stop: MountStop
-    public let acquired: Int, discovered: Int
-    public let prepared: Bool, serveScheduled: Bool
-    public let retired: Bool, closed: Int, finalized: Bool
+    /// How many server sessions were acquired.
+    public let acquired: Int
+    /// How many servers finished discovery.
+    public let discovered: Int
+    /// Whether the mount was prepared and handed off.
+    public let prepared: Bool
+    /// Whether serving started.
+    public let serveScheduled: Bool
+    /// Whether the mount was retired.
+    public let retired: Bool
+    /// How many sessions were closed.
+    public let closed: Int
+    /// Whether the mount was finalized.
+    public let finalized: Bool
+    /// The cleanup steps that failed.
     public let cleanupFailures: [MountCleanupFailure]
+    /// Whether the generation finished and every cleanup step succeeded.
     public var cleanCompletion: Bool {
         stop == .finished && retired && finalized && closed == acquired && cleanupFailures.isEmpty
     }
@@ -69,8 +121,17 @@ public struct MountRunReceipt: Equatable, Sendable {
 /// must finish before assembling a view; it is not exposed during discovery.
 public actor MountGeneration {
     private var used = false
+    /// Creates a generation that can run once.
     public init() {}
 
+    /// Runs the generation: acquire and discover every server, prepare the
+    /// mount, serve it until something ends, then retire, close and finalize.
+    ///
+    /// - Parameters:
+    ///   - plan: The mount plan.
+    ///   - acquire: Opens one server's session and returns it as an owned server.
+    ///   - prepare: Builds the view from all projections and hands off the mount.
+    /// - Returns: A receipt of every stage. It never throws.
     public func run<P: Sendable>(plan: MountPlan,
         acquire: @Sendable (MountPlan.Server) async throws -> OwnedServer<P>,
         prepare: @Sendable (MountPlan, [P]) async throws -> OwnedMount

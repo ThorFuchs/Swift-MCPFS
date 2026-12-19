@@ -4,18 +4,34 @@ import Glibc
 import CLinuxMCPFS
 import MCPFilesystem
 
+/// The outcome of one tool invocation through a mounted tool file.
 public struct ToolCommandResult: Equatable, Sendable {
+    /// The bytes the tool file returned: the projected tool result.
     public let stdout: Data
+    /// `0` when the tool succeeded, otherwise the projected error exit code.
     public let exitCode: Int32
 }
+
+/// Why a tool invocation through a mounted tool file failed.
 public enum ToolCommandFailure: Error, Equatable, Sendable {
-    case invalidInput, inputLimit, invalidResult, outputLimit
-    case open(Int32), ioctl(UInt32, Int32)
+    /// The arguments are not a UTF-8 JSON object.
+    case invalidInput
+    /// The arguments exceed ``ToolCommand/maximumBytes``.
+    case inputLimit
+    /// The mount returned a malformed result frame.
+    case invalidResult
+    /// The result exceeds ``ToolCommand/maximumBytes``.
+    case outputLimit
+    /// Opening the tool file failed with this `errno`.
+    case open(Int32)
+    /// The ioctl with this command number failed with this `errno`.
+    case ioctl(UInt32, Int32)
 }
 
 /// One explicitly requested invocation per open file. No ioctl retries, including
 /// EINTR: after RUN is submitted, remote side effects may already have occurred.
 public enum ToolCommand {
+    /// The largest arguments and result, in bytes (1 MiB).
     public static let maximumBytes = 1_048_576
     private static func validate(_ input: Data) throws {
         guard input.count <= maximumBytes else { throw ToolCommandFailure.inputLimit }

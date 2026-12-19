@@ -2,15 +2,21 @@
 import Foundation
 import Glibc
 import AsyncHTTPClient
-import MCPClient
-import MCPHTTPClient
+import MCP
+import MCPAsyncHTTPClientTransport
 import MCPFilesystem
 import MCPFilesystemHost
 import MCPFilesystemSDK
 import MCPFilesystemLinux
 
+/// Why ``LinuxHTTPMountRuntime`` refused to start a mount generation.
 public enum RuntimeBindingError: Error, Equatable, Sendable {
-    case privilegedIdentity, toolHelperNotAdmitted, inconsistentPlan
+    /// The process runs as root or with differing real and effective IDs.
+    case privilegedIdentity
+    /// The plan exposes executable tools but no admitted tool helper was given.
+    case toolHelperNotAdmitted
+    /// The plan, its resource options or the discovered mounts disagree.
+    case inconsistentPlan
 }
 
 /// Transfer from an independently trusted Linux mount owner. This is custody,
@@ -20,9 +26,12 @@ public enum RuntimeBindingError: Error, Equatable, Sendable {
 /// owner retains responsibility for any partial acquisition. No path-based
 /// unmount fallback is provided by this library.
 public struct LinuxMountHandoff: Sendable {
+    /// The FUSE device descriptor that the driver adopts.
     public let descriptor: LinuxOwnedDescriptor
+    /// Removes the mount after the driver has joined.
     public let finalize: @Sendable () async throws -> Void
 
+    /// Creates a handoff from the mount owner's descriptor and finalizer.
     public init(descriptor: LinuxOwnedDescriptor,
                 finalize: @escaping @Sendable () async throws -> Void) {
         self.descriptor = descriptor; self.finalize = finalize
@@ -85,9 +94,25 @@ private func cliOptions(_ plan: MountPlan) throws -> [String: SDKResourceOptions
     return result
 }
 
-/// Experimental binding against the public SDK and existing FUSE driver.
-/// This does not implement a mount broker or install a production executable.
+/// Mounts the HTTP servers of a plan through the official MCP client and the
+/// FUSE driver. The mount itself is the mount owner's job, for example
+/// `LinuxMountBroker`.
 public enum LinuxHTTPMountRuntime {
+    /// The version of this release, sent to servers as the MCP client version.
+    public static let version = CommandSurface.version
+
+    /// Client configuration shared by every admitted server. The request
+    /// timeout is the acknowledgement deadline for each MCP request.
+    static let clientConfiguration = Client.Configuration.default
+
+    /// Flattens ordered header pairs into the transport's header map. A later
+    /// pair with the same name replaces an earlier one.
+    static func headers(_ pairs: [(name: String, value: String)]) -> [String: String] {
+        var result: [String: String] = [:]
+        for pair in pairs { result[pair.name] = pair.value }
+        return result
+    }
+
     /// A trusted mount owner is invoked only after complete catalog discovery
     /// and view construction. Use a fresh plan/generation for recovery.
     /// `toolScripts` requires an externally admitted immutable helper identity;
@@ -135,12 +160,19 @@ public enum LinuxHTTPMountRuntime {
             guard let server = byName[requested.name] else { throw RuntimeBindingError.inconsistentPlan }
             let terminal = SessionTerminal()
             // Exactly one separately owned HTTP client per admitted server.
-            // No shared client, redirect following, proxy or challenge handler.
-            let owner = HTTPClient(configuration: .init(redirectConfiguration: .disallow, proxy: nil))
-            let transport = HTTPClientTransport(endpoint: server.endpoint, client: owner,
-                maximumMessageBytes: limits.toolBytes, timeout: .seconds(10),
-                headers: { server.authorizationHeaders() })
-            let client = Client(transport: RetiringHTTPTransport(base: transport, terminal: terminal))
+            // No shared client, redirect following or proxy; the MCP client
+            // has no authorization challenge handler either.
+            let owner = HTTPClient(eventLoopGroup: HTTPClient.defaultEventLoopGroup,
+                configuration: .init(redirectConfiguration: .disallow,
+                                     timeout: .init(connect: .seconds(10), read: .seconds(10)),
+                                     proxy: nil))
+            let transport = AsyncHTTPClientTransport(endpoint: server.endpoint,
+                configuration: .init(maximumMessageBytes: limits.toolBytes, connectTimeout: .seconds(10),
+                                     headers: { Self.headers(server.authorizationHeaders()) }),
+                httpClient: owner)
+            let client = Client(name: "swift-mcpfs", version: Self.version,
+                                configuration: clientConfiguration)
+            let wrapped = RetiringHTTPTransport(base: transport, terminal: terminal)
             let options = effectiveOptions[server.name] ?? .init()
             let policy = SDKProjectionPolicy(resources: server.resources, tools: server.tools, skills: server.skills,
                 allowedTools: server.executableTools ? server.allowedTools : [], maximumPages: 128, resourceOptions: options)
@@ -148,9 +180,11 @@ public enum LinuxHTTPMountRuntime {
                 { try await watches.monitor(name: server.name) }
             ] : []
             return OwnedServer<Mount>(discover: {
-                try await SDKFilesystemBackend.discover(name: server.name, client: client, policy: policy, limits: limits)
+                try await client.connect(transport: wrapped)
+                return try await SDKFilesystemBackend.discover(name: server.name, client: client, policy: policy, limits: limits)
             }, monitor: { try await terminal.wait() }, additionalMonitors: monitors, close: {
                 await terminal.retire()
+                await client.disconnect()
                 try await owner.shutdown()
             })
         }, prepare: { completePlan, projections in

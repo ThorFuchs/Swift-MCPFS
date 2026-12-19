@@ -4,7 +4,9 @@ import Foundation
 /// Representation is chosen explicitly, before discovery. Never sniff a result
 /// and silently change a raw-byte file into a document.
 public enum ResourceRepresentation: Sendable, Equatable {
+    /// Exactly one content part with the requested URI, as its raw bytes.
     case exactSingle
+    /// All content parts in order, as a JSON document.
     case orderedContents
     /// Exact validated semantic ReadResourceResult, not decoded-part projection.
     case validatedEnvelope
@@ -13,29 +15,58 @@ public enum ResourceRepresentation: Sendable, Equatable {
 /// These are the typed, already-decoded contents, not a raw protocol envelope.
 /// The SDK adapter remains responsible for method validation and JSON encoding.
 public struct ResourceContentPart: Sendable {
+    /// The decoded content of a part.
     public enum Payload: Sendable {
-        case text(String), blob(Data)
+        /// Text content.
+        case text(String)
+        /// Binary content, already decoded from base64.
+        case blob(Data)
+        /// The payload size in bytes (UTF-8 for text).
         public var byteCount: Int {
             switch self { case .text(let s): s.utf8.count; case .blob(let d): d.count }
         }
+        /// The payload bytes (UTF-8 for text).
         public var bytes: Data {
             switch self { case .text(let s): Data(s.utf8); case .blob(let d): d }
         }
     }
+    /// The URI the server gave the part.
     public let uri: String
+    /// The part's MIME type, if any.
     public let mimeType: String?
+    /// The part's content.
     public let payload: Payload
+    /// Creates a content part.
     public init(uri: String, mimeType: String? = nil, payload: Payload) {
         self.uri = uri; self.mimeType = mimeType; self.payload = payload
     }
 }
 
+/// Why resource contents, a grant, a watch or a dynamic skill was refused.
 public enum ResourceFidelityError: Error, Equatable, Sendable {
-    case ambiguousContents, unadmittedURI, unsupportedTemplate, invalidBinding
-    case watchMismatch, watchEnded, watchNotAcknowledged, unexpectedEvent
-    case invalidDynamicDirectory, conflictingSkillAuthority
+    /// An exact-single read returned more or other parts than the one requested.
+    case ambiguousContents
+    /// A URI is not admitted for this mount, or is a skill URI.
+    case unadmittedURI
+    /// A template uses syntax beyond whole-path-segment variables.
+    case unsupportedTemplate
+    /// A grant's template, arguments and URI do not agree.
+    case invalidBinding
+    /// The server honored a different watch filter than requested.
+    case watchMismatch
+    /// The watch ended; it cannot be reopened in this generation.
+    case watchEnded
+    /// An event arrived before the watch was acknowledged.
+    case watchNotAcknowledged
+    /// An event arrived outside the acknowledged filter.
+    case unexpectedEvent
+    /// A dynamic skill directory listing is malformed or inconsistent.
+    case invalidDynamicDirectory
+    /// A dynamic skill claims a file that another skill owns.
+    case conflictingSkillAuthority
 }
 
+/// Admission checks for resource contents before they become file bytes.
 public enum ResourceFidelity {
     /// A returned part cannot expand the mount's authority. Preserve order and
     /// repeated identities in document mode, without interpreting them as paths.
@@ -74,6 +105,7 @@ public enum ResourceFidelity {
         try Task.checkCancellation()
     }
 
+    /// Whether `uri` has the `skill:` scheme, ignoring case.
     public static func isSkillURI(_ uri: String) -> Bool {
         uri.utf8.prefix(6).map { (65...90).contains($0) ? $0 + 32 : $0 } == Array("skill:".utf8)
     }
@@ -84,10 +116,17 @@ public enum ResourceFidelity {
 /// segment {var} substitutions only. No authority/query/fragment substitution,
 /// RFC6570 operators, lists, explode, prefix modifiers or percent-decoding.
 public struct ConcreteResourceGrant: Sendable {
+    /// The resource template, such as `resource://demo/items/{id}`.
     public let template: String
+    /// The value of each template variable.
     public let arguments: [String: String]
+    /// The concrete URI: the template with every variable replaced.
     public let uri: String
 
+    /// Creates a grant and checks that `uri` is exactly `template` expanded
+    /// with `arguments`.
+    /// - Throws: ``ResourceFidelityError/unsupportedTemplate`` or
+    ///   ``ResourceFidelityError/invalidBinding``.
     public init(template: String, arguments: [String: String], uri: String) throws {
         guard template.utf8.count <= 3000, uri.utf8.count <= 3000,
               arguments.count <= 32, !ResourceFidelity.isSkillURI(template),
