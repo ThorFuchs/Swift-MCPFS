@@ -24,7 +24,8 @@ official [Swift MCP SDK](https://github.com/modelcontextprotocol/swift-sdk) 1.0.
 
 - Doc comments for every public declaration and a DocC catalog per library
   (`Scripts/docs.sh`, warnings are errors).
-- `LinuxHTTPMountRuntime.version`, sent to servers as the client version.
+- `CommandSurface.version` and `LinuxHTTPMountRuntime.version` (`1.0.0-rc.1`),
+  shown by `help` and sent to servers as the client version.
 - End-to-end tests through the kernel (`RealMountTests`): broker mount,
   runtime over HTTP, mounted-catalog search, watched and cached resources,
   unmount. A CI job runs them as an unprivileged user.
@@ -33,6 +34,10 @@ official [Swift MCP SDK](https://github.com/modelcontextprotocol/swift-sdk) 1.0.
 
 ### Removed
 
+- The `--experimental-native` opt-in of `swift-mcpfs-native mount` and the
+  `CLIError.mountOptInRequired` case: `mount ENDPOINT MOUNTPOINT [options]`
+  mounts directly. Help and diagnostics no longer use the campaign's
+  internal stage names; `help` shows the version.
 - The old SDK's wire-validation tests (malformed, foreign or duplicate
   subscription acknowledgements): the official client owns that validation.
 - The HTTP fixture executable `MCPFSRuntimeHTTPFixture` and the
@@ -42,4 +47,3 @@ official [Swift MCP SDK](https://github.com/modelcontextprotocol/swift-sdk) 1.0.
 
 - Linux only for mounting; the library products also build on macOS and iOS.
 - A broker mount never executes tools, and STDIO servers are not mounted.
-- The command line still marks mounting as `--experimental-native`.

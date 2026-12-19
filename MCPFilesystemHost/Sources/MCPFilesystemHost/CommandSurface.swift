@@ -65,8 +65,6 @@ public enum CLIError: Error, Equatable, Sendable {
     case invalidCommand
     /// The command is not available in this profile, or not at all (`unmount`).
     case unavailable
-    /// `mount` needs its explicit opt-in flag.
-    case mountOptInRequired
     /// The mount plan is invalid.
     case invalidPlan(PlanError)
     /// The path is not acceptable.
@@ -79,6 +77,9 @@ public enum CLIError: Error, Equatable, Sendable {
 
 /// Parses MCPFS command lines and renders help and receipts.
 public enum CommandSurface {
+    /// The version of this release, as the command line reports it.
+    public static let version = "1.0.0-rc.1"
+
     /// Help is recognized only as an exact command form; literal STDIO argv
     /// after a plan separator never becomes CLI help or another host command.
     public static func parse(_ args: [String], profile: CLIProfile) throws -> CLIAction {
@@ -107,8 +108,7 @@ public enum CommandSurface {
             return .inspect(try mountedPath(args[1]))
         case .mount:
             guard profile == .native else { throw CLIError.unavailable }
-            guard args.count >= 2, args[1] == "--experimental-native" else { throw CLIError.mountOptInRequired }
-            planArgs = Array(args.dropFirst(2))
+            planArgs = Array(args.dropFirst())
         case .check, .doctor: planArgs = Array(args.dropFirst())
         }
         let plan: MountPlan
@@ -183,7 +183,7 @@ public enum CommandSurface {
         case .doctor:
             return "\(name) doctor \(plan)\n\(name) doctor \(multi)\n" + (native ? "Linux broker preflight: owner/private parent and leaf, namespace, helper and device. No transport start or mount." : "Linux directory preflight only. No transport, device or actual mount admission.")
         case .mount:
-            return native ? "\(name) mount --experimental-native \(plan)\n\(name) mount --experimental-native \(multi)\n\(options)\nExperimental HTTP(S) foreground runtime; no executable tools or STDIO. Use an operator-qualified build; this candidate requires fresh native qualification. Parent and leaf must be owner-private 0700. Stop the owning foreground process with SIGINT/SIGTERM." : "\(name) mount: NOT_ADMITTED in portable executable. Use the separately qualified native runtime."
+            return native ? "\(name) mount \(plan)\n\(name) mount \(multi)\n\(options)\nHTTP(S) foreground mount; no executable tools or STDIO. Parent and leaf must be owner-private 0700, and the parent mount must not propagate (use a private mount namespace). Stop with SIGINT/SIGTERM; the mount is removed on exit." : "\(name) mount: NOT_ADMITTED in portable executable. Use the separately qualified native runtime."
         case .unmount: return "\(name) unmount: NOT_ADMITTED. Stop the owning foreground runtime; no arbitrary path-based unmount."
         case .invoke:
             return native ? """
@@ -208,17 +208,17 @@ public enum CommandSurface {
             return native ? "\(name) inspect ABSOLUTE_PATH\nRead mounted catalog metadata and tool-help availability. Use invoke ABSOLUTE_TOOL_PATH --help for tool schema. No resource fetch or tool invocation." : "\(name) inspect: NOT_ADMITTED in portable executable."
         case nil:
             return """
-            \(name) (experimental P02-B)
+            \(name) \(version)
               check \(plan)
               doctor \(plan)
-              \(native ? "mount --experimental-native \(plan)" : "mount (not admitted in portable executable)")
+              \(native ? "mount \(plan)" : "mount (not admitted in portable executable)")
               \(native ? "invoke ABSOLUTE_TOOL_PATH --json OBJECT | --stdin | --arg NAME JSON_VALUE ..." : "invoke (not admitted in portable executable)")
               \(native ? "search ABSOLUTE_MOUNTPOINT QUERY [--kind KIND] [--limit N]" : "search (not admitted in portable executable)")
               \(native ? "inspect ABSOLUTE_PATH" : "inspect (not admitted in portable executable)")
               unmount (not admitted; stop the owning foreground runtime)
               help [command]
             Use help <command> for named-server syntax and command scope.
-            Configuration checks are not runtime admission. No production release admission.
+            check validates configuration only; it never connects or mounts.
             """
         }
     }
@@ -228,8 +228,7 @@ public enum CommandSurface {
         switch error {
         case .missingCommand: return (64, usage(profile: profile))
         case .invalidCommand: return (64, "INVALID_COMMAND")
-        case .unavailable: return (69, profile == .portable ? "NOT_ADMITTED: runtime command unavailable in P01-B1" : "NOT_ADMITTED: command unavailable in P02-B")
-        case .mountOptInRequired: return (69, "NOT_ADMITTED: experimental foreground mount requires explicit opt-in")
+        case .unavailable: return (69, profile == .portable ? "NOT_ADMITTED: command needs swift-mcpfs-native on Linux" : "NOT_ADMITTED: command unavailable")
         case .invalidPlan(let e): return (64, "CONFIGURATION_REJECTED: \(e.rawValue)")
         case .invalidPath: return (64, "INPUT_REJECTED: invalidPath")
         case .invalidInvocation(let e): return (64, "INPUT_REJECTED: \(e.rawValue)")

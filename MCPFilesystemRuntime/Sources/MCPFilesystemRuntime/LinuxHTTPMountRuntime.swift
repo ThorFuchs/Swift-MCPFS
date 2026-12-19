@@ -99,7 +99,7 @@ private func cliOptions(_ plan: MountPlan) throws -> [String: SDKResourceOptions
 /// `LinuxMountBroker`.
 public enum LinuxHTTPMountRuntime {
     /// The version of this release, sent to servers as the MCP client version.
-    public static let version = "1.0.0-rc.1"
+    public static let version = CommandSurface.version
 
     /// Client configuration shared by every admitted server. The request
     /// timeout is the acknowledgement deadline for each MCP request.

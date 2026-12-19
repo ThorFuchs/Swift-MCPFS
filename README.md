@@ -76,7 +76,7 @@ In that shell:
 swift build -c release --product swift-mcpfs-native
 mkdir -m 700 -p ~/mcp && mkdir -m 700 ~/mcp/demo
 .build/release/swift-mcpfs-native check https://mcp.example.com/mcp ~/mcp/demo --resources --skills
-.build/release/swift-mcpfs-native mount --experimental-native \
+.build/release/swift-mcpfs-native mount \
     https://mcp.example.com/mcp ~/mcp/demo --resources --skills --bearer-token-env DEMO_TOKEN
 ```
 
