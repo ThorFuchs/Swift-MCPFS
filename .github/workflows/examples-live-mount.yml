@@ -1,0 +1,38 @@
+name: Examples live mount
+on:
+  workflow_dispatch:
+  pull_request:
+    types: [opened, reopened]
+permissions:
+  contents: read
+jobs:
+  mount:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.repository == 'ThorFuchs/Swift-MCPFS' &&
+       github.event.pull_request.head.repo.full_name == github.repository &&
+       github.event.pull_request.head.ref == 'work/w16-examples-consolidation' &&
+       github.event.pull_request.user.login == github.repository_owner &&
+       contains(github.event.pull_request.body, '[x] Run live MCP checks'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - run: |
+          swift --version
+          test -c /dev/fuse
+          if ! test -x /usr/bin/fusermount3; then
+            sudo apt-get update
+            sudo apt-get install -y --no-remove fuse3
+          fi
+          swift build --product swift-mcpfs-native --force-resolved-versions
+      - name: Mount as the runner inside a private mount namespace
+        run: |
+          binary="$(swift build --show-bin-path)/swift-mcpfs-native"
+          test -x "$binary"
+          sudo unshare --mount --propagation private -- \
+            setpriv --reuid "$(id -u)" --regid "$(id -g)" --init-groups \
+            env -i HOME="$HOME" USER="$(id -un)" PATH=/usr/bin:/bin MCPFS_BIN="$binary" \
+            bash Examples/03-MultiServerMount/qualify.sh

@@ -113,6 +113,11 @@ final class Browser {
         try await waitFor { self.rows.count == 1 && self.rows.first?.originMount == "library" }
         selection = rows.first?.entry.path
         try await waitFor { self.preview?.contains("\"books\"") == true }
+        report("Checking the skill definition.")
+        query = "count-books"
+        try await waitFor { self.rows.count == 1 && self.rows.first?.entry.kind == .skill }
+        selection = rows.first?.entry.path
+        try await waitFor { self.preview?.contains("# Count books") == true }
     }
 
     private func waitFor(_ condition: () -> Bool) async throws {
