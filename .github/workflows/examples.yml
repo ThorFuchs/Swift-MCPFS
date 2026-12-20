@@ -28,6 +28,7 @@ jobs:
           swift package --package-path Examples --force-resolved-versions describe
           swift package --package-path Examples --force-resolved-versions show-dependencies --format json > "$RUNNER_TEMP/graph"
           grep -F "$PWD\"" "$RUNNER_TEMP/graph"
+          if grep -F '"identity" : "swift-mcpfs"' Examples/Package.resolved; then exit 1; fi
           if grep -Fi 'github.com/ThorFuchs/Swift-MCPFS.git' "$RUNNER_TEMP/graph"; then exit 1; fi
           swift test --package-path Examples --force-resolved-versions
           swift build --package-path Examples --force-resolved-versions

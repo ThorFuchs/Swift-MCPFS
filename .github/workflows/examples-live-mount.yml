@@ -2,7 +2,7 @@ name: Examples live mount
 on:
   workflow_dispatch:
   pull_request:
-    types: [opened, reopened]
+    types: [opened, reopened, synchronize]
 permissions:
   contents: read
 jobs:
@@ -13,7 +13,8 @@ jobs:
        github.event.pull_request.head.repo.full_name == github.repository &&
        github.event.pull_request.head.ref == 'work/w16-examples-consolidation' &&
        github.event.pull_request.user.login == github.repository_owner &&
-       contains(github.event.pull_request.body, '[x] Run live MCP checks'))
+       contains(github.event.pull_request.body,
+                format('[x] Run live MCP checks at {0}', github.event.pull_request.head.sha)))
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
