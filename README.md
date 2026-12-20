@@ -1,7 +1,15 @@
-# Swift-MCPFS
+<!-- swift-banner:start -->
+<h1 align="center" id="swift-mcpfs">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="Docs/Identity/compact/dark.svg">
+    <source media="(prefers-color-scheme: light)" srcset="Docs/Identity/compact/light.svg">
+    <img alt="Swift MCPFS" src="Docs/Identity/compact/light.png" width="100%">
+  </picture>
+</h1>
+<!-- swift-banner:end -->
 
-[![CI](https://github.com/ThorFuchs/Swift-MCPFS/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/ThorFuchs/Swift-MCPFS/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/ThorFuchs/Swift-MCPFS?sort=semver)](https://github.com/ThorFuchs/Swift-MCPFS/releases)
+[![CI](https://github.com/ThorFuchs/Swift-MCPFS/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/ThorFuchs/Swift-MCPFS/actions/workflows/ci.yml)
 [![Swift 6.2+](https://img.shields.io/badge/Swift-6.2%2B-F05138?logo=swift&logoColor=white)](https://www.swift.org)
 [![Platforms](https://img.shields.io/badge/platforms-Linux%20%7C%20macOS%20%7C%20iOS-lightgrey)](#what-you-get)
 [![MCP](https://img.shields.io/badge/MCP-2025--11--25%20%7C%202026--07--28-blue)](https://modelcontextprotocol.io/specification)
