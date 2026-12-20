@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Add [five runnable examples](Examples/README.md) in a separate Swift package
+  using the SDK in this checkout, including a read-only macOS browser.
+
 - README: badges, an example tree, highlights, documentation index and related
   projects. Code of Conduct, issue and pull request templates, CODEOWNERS and
   Dependabot for GitHub Actions and Swift dependencies.
