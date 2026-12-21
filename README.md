@@ -10,6 +10,7 @@
 
 [![Release](https://img.shields.io/github/v/release/ThorFuchs/Swift-MCPFS?sort=semver)](https://github.com/ThorFuchs/Swift-MCPFS/releases)
 [![CI](https://github.com/ThorFuchs/Swift-MCPFS/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/ThorFuchs/Swift-MCPFS/actions/workflows/ci.yml)
+[![Examples](https://github.com/ThorFuchs/Swift-MCPFS/actions/workflows/examples.yml/badge.svg?branch=main)](https://github.com/ThorFuchs/Swift-MCPFS/actions/workflows/examples.yml)
 [![Swift 6.2+](https://img.shields.io/badge/Swift-6.2%2B-F05138?logo=swift&logoColor=white)](https://www.swift.org)
 [![Platforms](https://img.shields.io/badge/platforms-Linux%20%7C%20macOS%20%7C%20iOS-lightgrey)](#what-you-get)
 [![MCP](https://img.shields.io/badge/MCP-2025--11--25%20%7C%202026--07--28-blue)](https://modelcontextprotocol.io/specification)
@@ -40,7 +41,7 @@ no breaking change before 2.0. See [CHANGELOG.md](CHANGELOG.md).
 
 ## Contents
 
-- [Run the examples](Examples/README.md)
+- [Run the examples](#run-the-examples)
 - [Highlights](#highlights)
 - [What you get](#what-you-get)
 - [Requirements](#requirements)
@@ -55,18 +56,30 @@ no breaking change before 2.0. See [CHANGELOG.md](CHANGELOG.md).
 
 ## Run the examples
 
-Start with two in-memory servers and one lazy read. On macOS 15 or later,
-open the same catalog in SwiftUI. Run these from the root of this checkout
-with Swift 6.2.3 or later.
+Use Swift 6.2.3+ on Linux or macOS 15+. The examples use the SDK in this
+checkout and were added after the 1.0.0 tag. Start on `main` and run the
+commands from the repository root.
 
 ```sh
-swift run --package-path Examples hello-filesystem
-swift run --package-path Examples mcpfs-browser  # macOS only
+git clone https://github.com/ThorFuchs/Swift-MCPFS.git
+cd Swift-MCPFS
+swift run --package-path Examples --force-resolved-versions hello-filesystem
 ```
 
-[All five examples](Examples/README.md) use the local SDK. Try HTTPS
-discovery, check a Linux mount plan offline or watch a snapshot survive
-a resource change. The examples were added after the 1.0.0 tag.
+The first build fetches Swift dependencies. The program itself runs offline.
+Look for `/tools/garden:echo` and `/tools/library:echo`, then the text
+`First seedlings in plot seven.` Both servers run in memory.
+
+| Try it | What you can do |
+| --- | --- |
+| [01 Hello filesystem](Examples/01-HelloFilesystem/README.md) | Search two catalogs and read one resource. |
+| [02 Public servers](Examples/02-PublicServers/README.md) | Filter metadata from an HTTPS server without invoking tools. |
+| [03 Multi-server mount](Examples/03-MultiServerMount/README.md) | Check a Linux mount plan offline, then optionally mount through FUSE. |
+| [04 Snapshot and watch](Examples/04-SnapshotAndWatch/README.md) | See why a handle keeps revision 1 while a new open sees revision 2. |
+| [05 MCPFS Browser Sample](Examples/05-MCPFSBrowser/README.md) | Browse the first example's catalog in a SwiftUI window on macOS. |
+
+See the [examples guide](Examples/README.md) for platform requirements,
+network access, source walkthroughs and tests.
 
 ## Highlights
 
@@ -108,66 +121,84 @@ a resource change. The examples were added after the 1.0.0 tag.
 
 ## Use it as a library
 
+Declare the products you import in your package manifest. The following
+target uses the official MCP client and both Swift-MCPFS libraries.
+
 ```swift
 dependencies: [
     .package(url: "https://github.com/ThorFuchs/Swift-MCPFS.git", from: "1.0.0"),
+    .package(url: "https://github.com/modelcontextprotocol/swift-sdk.git", from: "1.0.0"),
 ],
 targets: [
     .target(name: "MyApp", dependencies: [
+        .product(name: "MCP", package: "swift-sdk"),
+        .product(name: "MCPFilesystem", package: "Swift-MCPFS"),
         .product(name: "MCPFilesystemSDK", package: "Swift-MCPFS"),
     ]),
 ]
 ```
+
+Pass a connected client dedicated to this filesystem. Its owner disconnects
+it after the function returns or throws. For a complete connection and
+shutdown sequence, see [LocalCatalog.swift](Examples/Sources/SampleKit/LocalCatalog.swift).
 
 ```swift
 import MCP
 import MCPFilesystem
 import MCPFilesystemSDK
 
-let client = Client(name: "my-app", version: "1.0.0")
-try await client.connect(transport: transport)
-let mount = try await SDKFilesystemBackend.discover(name: "demo", client: client,
-    policy: .init(resources: true, tools: true, skills: true))
-let fs = try VirtualFilesystem(mounts: [mount], layout: .hierarchical)
-print(try await fs.list("/demo"))
+func listCatalog(client: Client) async throws {
+    let mount = try await SDKFilesystemBackend.discover(
+        name: "demo", client: client,
+        policy: .init(resources: true, tools: true, skills: true)
+    )
+    let fs = try VirtualFilesystem(mounts: [mount], layout: .hierarchical, hashing: .sdkSHA256)
+    do {
+        print(try await fs.list("/demo"))
+    } catch {
+        await fs.shutdown()
+        throw error
+    }
+    await fs.shutdown()
+}
 ```
 
 ## Mount a server on Linux
 
-The broker refuses a mountpoint whose parent mount propagates to other mount
-namespaces, which is the default on most systemd hosts
-(`findmnt -n -o PROPAGATION -T ~` prints `shared`). Start a shell in a
-private mount namespace once, as yourself again:
+For a working two-server example, [check the plan offline](Examples/03-MultiServerMount/README.md#check-the-plan-offline)
+or [verify a live mount and unmount](Examples/Docs/Linux.md#mount-and-inspect).
+The live script searches the mounted catalogs and inspects entries in the
+same private mount namespace as the broker.
+
+For your own endpoint, build the binary in your normal shell. The broker
+refuses shared mount propagation, common on systemd hosts. Use a private
+namespace and drop privileges before starting the broker.
 
 ```sh
+swift build -c release --product swift-mcpfs-native --force-resolved-versions
 sudo unshare --mount --propagation private -- \
     setpriv --reuid "$(id -u)" --regid "$(id -g)" --init-groups \
     env -i HOME="$HOME" USER="$(id -un)" PATH=/usr/bin:/bin bash
 ```
 
-In that shell:
+In that shell, replace the example URL with a trusted endpoint. Use a new,
+empty mountpoint and an owner-private parent directory, both with mode 0700.
 
 ```sh
-swift build -c release --product swift-mcpfs-native
+endpoint=https://mcp.example.com/mcp
 mkdir -m 700 -p ~/mcp && mkdir -m 700 ~/mcp/demo
-.build/release/swift-mcpfs-native check https://mcp.example.com/mcp ~/mcp/demo --resources --skills
-.build/release/swift-mcpfs-native mount \
-    https://mcp.example.com/mcp ~/mcp/demo --resources --skills --bearer-token-env DEMO_TOKEN
+.build/release/swift-mcpfs-native check "$endpoint" ~/mcp/demo --resources --skills
+.build/release/swift-mcpfs-native mount "$endpoint" ~/mcp/demo --resources --skills
 ```
 
-The mount stays in the foreground; stop it with Ctrl-C and it unmounts. In a
-second shell:
-
-```sh
-ls ~/mcp/demo
-.build/release/swift-mcpfs-native search ~/mcp/demo readme
-.build/release/swift-mcpfs-native inspect ~/mcp/demo/<path>
-```
+The broker stays in the foreground. Stop it with Ctrl-C to unmount.
+For authentication, set `DEMO_TOKEN` inside the private shell and pass
+`--bearer-token-env DEMO_TOKEN` to the mount command. Keep tokens out of URLs.
 
 `swift-mcpfs-native help mount` lists every option, including several
 servers under one mountpoint, watched and cached resources, and template
-grants. HTTPS is required except for literal loopback addresses. Tools are
-listed but never executed by a broker mount.
+grants. HTTPS is required except for literal loopback addresses. With `--tools`, the broker lists tool
+definitions without granting execution.
 
 ## Documentation
 
@@ -189,13 +220,17 @@ errors) or `Scripts/docs.sh MCPFilesystemSDK` (one library); they land in
 
 ## Build and test
 
+The SDK and the [examples](Examples/README.md#build-and-test) have separate
+manifests and lockfiles. Run both test suites from the repository root.
+
 ```sh
 swift test --force-resolved-versions
+swift test --package-path Examples --force-resolved-versions
 ```
 
-`Package.resolved` is committed; `--force-resolved-versions` fails instead of
-drifting. The real-mount tests (`RealMountTests`) need a non-root user,
-`/dev/fuse` and a private mount namespace; otherwise they skip and say why.
+Both commands use the committed dependency versions. The real-mount tests
+(`RealMountTests`) need a non-root user, `/dev/fuse` and a private mount
+namespace. If any requirement is missing, the tests skip and say why.
 [CONTRIBUTING.md](CONTRIBUTING.md#build-and-test) shows how to run them. CI
 runs them on x86_64 and ARM64.
 

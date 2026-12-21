@@ -39,6 +39,23 @@ sudo unshare --mount --propagation private -- \
 Without these conditions the tests skip; with `MCPFS_REQUIRE_REAL_MOUNT=1` they
 fail instead, and the failure names what is missing.
 
+## Working on examples
+
+Each [example](Examples/README.md) has its own guide. Run the commands
+from the repository root and check that the documented output still matches.
+
+```sh
+swift build --package-path Examples --force-resolved-versions
+swift test --package-path Examples --force-resolved-versions
+git diff --exit-code -- Package.resolved Examples/Package.resolved
+```
+
+For intentional dependency updates, review both lockfile diffs and retain
+the Linux-only pins. On Linux, [check the broker plan](Examples/03-MultiServerMount/README.md#check-the-plan-offline).
+On macOS, [verify the browser window](Examples/05-MCPFSBrowser/README.md#verify-the-window-automatically).
+Keep the [live FUSE check](Examples/Docs/Linux.md#mount-and-inspect) opt-in.
+It contacts two external services.
+
 ## Pull requests
 
 - Keep each pull request to one change, with tests.

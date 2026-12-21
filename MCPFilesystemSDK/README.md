@@ -10,6 +10,12 @@ Platforms: macOS, iOS, Linux.
   [`Sources/MCPFilesystemSDK/MCPFilesystemSDK.docc`](Sources/MCPFilesystemSDK/MCPFilesystemSDK.docc); build it with
   `Scripts/docs.sh MCPFilesystemSDK` from the repository root.
 
+Follow [in-memory discovery](../Examples/01-HelloFilesystem/README.md),
+[HTTPS discovery](../Examples/02-PublicServers/README.md) or
+[resource watches](../Examples/04-SnapshotAndWatch/README.md). The
+[SwiftUI browser](../Examples/05-MCPFSBrowser/README.md) shows how a client
+can use the same descriptors for search and selection.
+
 See the [repository README](../README.md) for installation, usage and the
 Linux mount quick start. The notes and scripts this module had before 1.0 are
 kept in [`Docs/History/MCPFilesystemSDK`](../Docs/History/MCPFilesystemSDK).
