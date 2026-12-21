@@ -1,0 +1,86 @@
+name: Examples
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    container: swift:6.2.3-noble
+    timeout-minutes: 35
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Check the local SDK dependency and run the offline suite
+        run: |
+          set -euo pipefail
+          swift --version
+          sha256sum Package.resolved Examples/Package.resolved > "$RUNNER_TEMP/locks"
+          swift package --package-path Examples --force-resolved-versions describe
+          swift package --package-path Examples --force-resolved-versions show-dependencies --format json > "$RUNNER_TEMP/graph"
+          grep -F "$PWD\"" "$RUNNER_TEMP/graph"
+          if grep -F '"identity" : "swift-mcpfs"' Examples/Package.resolved; then exit 1; fi
+          if grep -Fi 'github.com/ThorFuchs/Swift-MCPFS.git' "$RUNNER_TEMP/graph"; then exit 1; fi
+          swift test --package-path Examples --force-resolved-versions
+          swift build --package-path Examples --force-resolved-versions
+      - name: Check both origins, a lazy read, CLI admission and the retained snapshot
+        run: |
+          set -euo pipefail
+          bin="$(swift build --package-path Examples --show-bin-path)"
+          echo "$bin"
+          "$bin/hello-filesystem" | tee "$RUNNER_TEMP/hello"
+          grep -Fx '/tools/garden:echo  [garden]' "$RUNNER_TEMP/hello"
+          grep -Fx '/tools/library:echo  [library]' "$RUNNER_TEMP/hello"
+          grep -Fx 'First seedlings in plot seven.' "$RUNNER_TEMP/hello"
+          "$bin/public-servers" --help | grep -F 'Usage: public-servers'
+          if "$bin/public-servers" http://invalid.invalid/mcp 2>"$RUNNER_TEMP/endpoint"; then exit 1; fi
+          grep -F 'Use HTTPS' "$RUNNER_TEMP/endpoint"
+          "$bin/snapshot-watch" | tee "$RUNNER_TEMP/watch"
+          grep -Ex 'Before notification: +revision 1' "$RUNNER_TEMP/watch"
+          grep -Ex 'Same handle: +revision 1' "$RUNNER_TEMP/watch"
+          grep -Ex 'Reopened: +revision 2' "$RUNNER_TEMP/watch"
+      - name: Check the two-server broker plan offline
+        run: |
+          set -euo pipefail
+          swift build --product swift-mcpfs-native --force-resolved-versions
+          root_bin="$(swift build --show-bin-path)"
+          echo "$root_bin"
+          sample_root="$(mktemp -d)"
+          mkdir -m 700 "$sample_root/catalog"
+          trap 'rmdir "$sample_root/catalog" "$sample_root"' EXIT
+          MCPFS_BIN="$root_bin/swift-mcpfs-native" \
+            Examples/03-MultiServerMount/mount.sh check "$sample_root/catalog" 2>&1 |
+            tee "$RUNNER_TEMP/plan"
+          grep -F 'CONFIGURATION_VALID: 2 server(s); runtime admission NOT_RUN' "$RUNNER_TEMP/plan"
+          sha256sum -c "$RUNNER_TEMP/locks"
+
+  mac:
+    runs-on: macos-26-intel
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Test and build the SwiftUI sample
+        run: |
+          xcodebuild -version
+          swift --version
+          swift test --package-path Examples --force-resolved-versions
+          swift build --package-path Examples --product mcpfs-browser --force-resolved-versions
+          git diff --exit-code -- Package.resolved Examples/Package.resolved
+      - name: Verify the visible window and session shutdown
+        timeout-minutes: 3
+        run: |
+          set -euo pipefail
+          bin="$(swift build --package-path Examples --show-bin-path)"
+          "$bin/mcpfs-browser" --verify | tee "$RUNNER_TEMP/browser"
+          grep -Fx 'Verified local search, text, JSON and session shutdown' "$RUNNER_TEMP/browser"

@@ -40,6 +40,7 @@ no breaking change before 2.0. See [CHANGELOG.md](CHANGELOG.md).
 
 ## Contents
 
+- [Run the examples](Examples/README.md)
 - [Highlights](#highlights)
 - [What you get](#what-you-get)
 - [Requirements](#requirements)
@@ -51,6 +52,21 @@ no breaking change before 2.0. See [CHANGELOG.md](CHANGELOG.md).
 - [History](#history)
 - [Contributing and security](#contributing-and-security)
 - [License](#license)
+
+## Run the examples
+
+Start with two in-memory servers and one lazy read. On macOS 15 or later,
+open the same catalog in SwiftUI. Run these from the root of this checkout
+with Swift 6.2.3 or later.
+
+```sh
+swift run --package-path Examples hello-filesystem
+swift run --package-path Examples mcpfs-browser  # macOS only
+```
+
+[All five examples](Examples/README.md) use the local SDK. Try HTTPS
+discovery, check a Linux mount plan offline or watch a snapshot survive
+a resource change. The examples were added after the 1.0.0 tag.
 
 ## Highlights
 
