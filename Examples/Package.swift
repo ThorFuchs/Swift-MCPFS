@@ -20,9 +20,12 @@ let package = Package(
             .product(name: "MCPFilesystem", package: "Swift-MCPFS"),
             .product(name: "MCPFilesystemSDK", package: "Swift-MCPFS")
         ]),
-        .executableTarget(name: "HelloFilesystem", dependencies: ["SampleKit"], path: "01-HelloFilesystem"),
-        .executableTarget(name: "PublicServers", dependencies: ["SampleKit"], path: "02-PublicServers"),
-        .executableTarget(name: "SnapshotWatch", dependencies: ["SampleKit"], path: "04-SnapshotAndWatch"),
+        .executableTarget(name: "HelloFilesystem", dependencies: ["SampleKit"],
+                          path: "01-HelloFilesystem", exclude: ["README.md"]),
+        .executableTarget(name: "PublicServers", dependencies: ["SampleKit"],
+                          path: "02-PublicServers", exclude: ["README.md"]),
+        .executableTarget(name: "SnapshotWatch", dependencies: ["SampleKit"],
+                          path: "04-SnapshotAndWatch", exclude: ["README.md"]),
         .testTarget(name: "SampleKitTests", dependencies: [
             "SampleKit", .product(name: "MCPFilesystem", package: "Swift-MCPFS"), .product(name: "MCP", package: "swift-sdk")
         ])
@@ -48,6 +51,7 @@ package.products.append(.executable(name: "mcpfs-browser", targets: ["MCPFSBrows
 package.targets.append(.executableTarget(
     name: "MCPFSBrowser",
     dependencies: ["SampleKit", .product(name: "MCPFilesystem", package: "Swift-MCPFS")],
-    path: "05-MCPFSBrowser"
+    path: "05-MCPFSBrowser",
+    exclude: ["README.md"]
 ))
 #endif
