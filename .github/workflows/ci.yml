@@ -36,7 +36,7 @@ jobs:
           - arch: aarch64
             runner: ubuntu-24.04-arm
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - run: swift --version
       - name: Build and test (all products, lock must stay unchanged)
         run: |
@@ -62,7 +62,7 @@ jobs:
       image: swift:6.2.3-noble
       options: --device /dev/fuse --cap-add SYS_ADMIN --security-opt apparmor:unconfined
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Install fuse3 and create a test user
         run: |
           apt-get update -q && apt-get install -yq fuse3
@@ -77,7 +77,7 @@ jobs:
     runs-on: ubuntu-24.04
     container: swift:6.2.3-noble
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - run: swift package resolve --force-resolved-versions
       - run: Scripts/docs.sh all
 
@@ -87,7 +87,7 @@ jobs:
     name: Core (macOS)
     runs-on: macos-15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       # The image's default Xcode ships Swift 6.1; select the newest installed Xcode 26 (Swift 6.2+).
       - name: Select Xcode 26
         run: |
