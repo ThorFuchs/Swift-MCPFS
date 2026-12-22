@@ -36,7 +36,7 @@ FUSE front end that needs no root and no libfuse.
 Any program that reads files (`cat`, `grep`, an editor, an agent's file tools)
 can then work with what an MCP server offers, without speaking MCP.
 
-**Status: 1.0.0.** The public API follows [semantic versioning](https://semver.org):
+**Status: 1.0.1.** The public API follows [semantic versioning](https://semver.org):
 no breaking change before 2.0. See [CHANGELOG.md](CHANGELOG.md).
 
 ## Contents
@@ -126,7 +126,7 @@ target uses the official MCP client and both Swift-MCPFS libraries.
 
 ```swift
 dependencies: [
-    .package(url: "https://github.com/ThorFuchs/Swift-MCPFS.git", from: "1.0.0"),
+    .package(url: "https://github.com/ThorFuchs/Swift-MCPFS.git", from: "1.0.1"),
     .package(url: "https://github.com/modelcontextprotocol/swift-sdk.git", from: "1.0.0"),
 ],
 targets: [

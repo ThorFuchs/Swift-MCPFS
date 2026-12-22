@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+## 1.0.1 (2026-12-22)
+
+The public API is unchanged from 1.0.0. `CommandSurface.version` and
+`LinuxHTTPMountRuntime.version` are `1.0.1`.
+
 - Require swift-mcp-extensions 0.2.1 (was 0.1.x), so MCPFS works in one package
   graph with other users of 0.2. No source changes for MCPFS users. The package
   graph now also contains Swift-JSON and Swift-SQLite, which MCPFS does not use.
