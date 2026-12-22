@@ -9,6 +9,9 @@ permissions:
   contents: read
 
 jobs:
+  apple-changes:
+    uses: ./.github/workflows/apple-changes.yml
+
   linux:
     runs-on: ubuntu-24.04
     container: swift:6.2.3-noble
@@ -64,6 +67,8 @@ jobs:
           sha256sum -c "$RUNNER_TEMP/locks"
 
   mac:
+    needs: apple-changes
+    if: ${{ !cancelled() && needs.apple-changes.outputs.native != 'false' }}
     runs-on: macos-26-intel
     timeout-minutes: 30
     steps:
