@@ -117,7 +117,7 @@ func makeServer(_ witness: Witness, _ options: FixtureOptions) async throws -> M
 
 /// An official MCP server behind `MCPHTTPEndpoint` and Hummingbird on
 /// 127.0.0.1 and an OS-chosen port.
-func withHTTP(_ witness: Witness, _ options: FixtureOptions = .init(), eras: MCPHTTPEndpoint.Eras = .all,
+func withHTTP(_ witness: Witness, _ options: FixtureOptions = .init(), eras: MCPHTTPEndpoint.ProtocolEras = .all,
               _ body: @Sendable (String, ServerRegistry) async throws -> Void) async throws {
     let registry = ServerRegistry()
     let endpoint = MCPHTTPEndpoint(configuration: .init(originValidator: .localhost(), eras: eras)) {

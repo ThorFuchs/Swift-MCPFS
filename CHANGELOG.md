@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Require swift-mcp-extensions 0.2.1 (was 0.1.x), so MCPFS works in one package
+  graph with other users of 0.2. No source changes for MCPFS users. The package
+  graph now also contains Swift-JSON and Swift-SQLite, which MCPFS does not use.
+  MCPFS was not affected by the advisory fixed in 0.2.1 (GHSA-8r73-7fg2-p86r):
+  only its tests use `MCPHummingbird`.
+
 - Add [five runnable examples](Examples/README.md) in a separate Swift package
   using the SDK in this checkout, including a read-only macOS browser.
   Each example includes a guide with commands, expected results and source links.
