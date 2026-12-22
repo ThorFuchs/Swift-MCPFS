@@ -35,7 +35,7 @@ let package = Package(
 #if os(Linux)
 // Use the async HTTP transport for the Linux command-line client.
 package.dependencies += [
-    .package(url: "https://github.com/ThorFuchs/swift-mcp-extensions.git", exact: "0.1.0"),
+    .package(url: "https://github.com/ThorFuchs/swift-mcp-extensions.git", exact: "0.2.1"),
     .package(url: "https://github.com/swift-server/async-http-client.git", exact: "1.37.1"),
     .package(url: "https://github.com/apple/swift-nio-ssl.git", exact: "2.39.1")
 ]

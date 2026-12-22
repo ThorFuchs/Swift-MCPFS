@@ -48,8 +48,8 @@ private func waitUntil(_ condition: @Sendable () async -> Bool) async throws {
 @Suite(.serialized) struct RuntimeBindingTests {
     /// The real runtime path: official client, HTTP, VFS, Linux view and
     /// FUSE driver, with a real SOCK_SEQPACKET peer standing in for the kernel.
-    @Test(arguments: [MCPHTTPEndpoint.Eras.all, .handshakeOnly], [false, true])
-    func httpAndDescriptorPath(eras: MCPHTTPEndpoint.Eras, p03: Bool) async throws {
+    @Test(arguments: [MCPHTTPEndpoint.ProtocolEras.all, .handshakeOnly], [false, true])
+    func httpAndDescriptorPath(eras: MCPHTTPEndpoint.ProtocolEras, p03: Bool) async throws {
         let witness = Witness()
         var options = FixtureOptions(); options.p03 = p03
         try await withHTTP(witness, options, eras: eras) { endpoint, _ in
