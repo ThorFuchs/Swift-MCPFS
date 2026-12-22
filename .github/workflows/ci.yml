@@ -17,6 +17,9 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  apple-changes:
+    uses: ./.github/workflows/apple-changes.yml
+
   core-linux:
     name: Core (Linux ${{ matrix.arch }}, Swift ${{ matrix.swift }}, ${{ matrix.config }})
     runs-on: ${{ matrix.runner }}
@@ -79,6 +82,8 @@ jobs:
       - run: Scripts/docs.sh all
 
   core-macos:
+    needs: apple-changes
+    if: ${{ !cancelled() && needs.apple-changes.outputs.native != 'false' }}
     name: Core (macOS)
     runs-on: macos-15
     steps:

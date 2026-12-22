@@ -1,0 +1,42 @@
+name: Native build inputs
+on:
+  workflow_call:
+    outputs:
+      native:
+        value: ${{ jobs.apple-changes.outputs.native }}
+permissions:
+  contents: read
+jobs:
+  apple-changes:
+    name: Check native build inputs
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      native: ${{ steps.diff.outputs.native }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          sparse-checkout: .github
+          persist-credentials: false
+      - id: diff
+        shell: bash
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          # Compare the PR merge result with its base, or the whole push.
+          # Unknown revisions, tags and manual/scheduled runs keep native tests.
+          native=true
+          if [[ "$GITHUB_REF" != refs/tags/* && "$BASE" =~ ^[0-9a-f]{40}$ ]] &&
+             git cat-file -e "$BASE^{commit}" 2>/dev/null &&
+             git diff --quiet --no-renames "$BASE" "$GITHUB_SHA" -- . \
+               ':(exclude,top,glob)README.md' \
+               ':(exclude,top,glob)CHANGELOG.md' \
+               ':(exclude,top,glob)CONTRIBUTING.md' \
+               ':(exclude,top,glob)Docs/**/*.md' \
+               ':(exclude,top,glob)MCPFilesystem*/Sources/*/*.docc/**' \
+               ':(exclude,top,glob)Examples/**/README.md' \
+               ':(exclude,top,glob)Examples/Docs/**/*.md'; then
+            native=false
+          fi
+          echo "native=$native" >> "$GITHUB_OUTPUT"
