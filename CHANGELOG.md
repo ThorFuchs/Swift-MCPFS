@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Accept every swift-mcp-extensions release below 1.0 from 0.2.1 on (was 0.2.x),
+  so a new minor release of it still fits MCPFS.
+
 ## 1.0.1 (2026-12-22)
 
 The public API is unchanged from 1.0.0. `CommandSurface.version` and
