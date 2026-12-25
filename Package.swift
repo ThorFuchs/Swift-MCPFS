@@ -19,8 +19,8 @@ let package = Package(
     dependencies: [
         .package(url: "https://github.com/modelcontextprotocol/swift-sdk.git", .upToNextMajor(from: "1.0.0")),
         .package(url: "https://github.com/apple/swift-crypto.git", "4.0.0"..<"6.0.0"),
-        // 0.x: a minor release may break API, so stay within 0.2.
-        .package(url: "https://github.com/ThorFuchs/swift-mcp-extensions.git", .upToNextMinor(from: "0.2.1")),
+        // Up to the next major version, so a new minor release of either package still fits the other.
+        .package(url: "https://github.com/ThorFuchs/swift-mcp-extensions.git", from: "0.2.1"),
         .package(url: "https://github.com/swift-server/async-http-client.git", from: "1.37.1"),
     ],
     targets: [
