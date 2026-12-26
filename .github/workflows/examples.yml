@@ -8,6 +8,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   apple-changes:
     uses: ./.github/workflows/apple-changes.yml
@@ -67,8 +71,11 @@ jobs:
           sha256sum -c "$RUNNER_TEMP/locks"
 
   mac:
-    needs: apple-changes
-    if: ${{ !cancelled() && needs.apple-changes.outputs.native != 'false' }}
+    needs: [apple-changes, linux]
+    if: >-
+      ${{ !cancelled() &&
+          needs.linux.result == 'success' &&
+          (needs.apple-changes.result != 'success' || needs.apple-changes.outputs.native != 'false') }}
     runs-on: macos-26-intel
     timeout-minutes: 30
     steps:
@@ -89,3 +96,18 @@ jobs:
           bin="$(swift build --package-path Examples --show-bin-path)"
           "$bin/mcpfs-browser" --verify | tee "$RUNNER_TEMP/browser"
           grep -Fx 'Verified local search, text, JSON and session shutdown' "$RUNNER_TEMP/browser"
+
+  platform-result:
+    name: Examples platform qualification
+    needs: [apple-changes, linux, mac]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Require each applicable check
+        env:
+          PASSED: >-
+            ${{ needs.apple-changes.result == 'success' &&
+                needs.linux.result == 'success' &&
+                needs.mac.result == (needs.apple-changes.outputs.native == 'false' && 'skipped' || 'success') }}
+        run: test "$PASSED" = true
