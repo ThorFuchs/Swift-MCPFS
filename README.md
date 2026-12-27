@@ -9,6 +9,7 @@
 <!-- swift-banner:end -->
 
 [![Release](https://img.shields.io/github/v/release/ThorFuchs/Swift-MCPFS?sort=semver)](https://github.com/ThorFuchs/Swift-MCPFS/releases)
+[![Documentation](https://img.shields.io/badge/documentation-website-9A461D)](https://thorfuchs.github.io/Swift-MCPFS/)
 [![CI](https://github.com/ThorFuchs/Swift-MCPFS/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/ThorFuchs/Swift-MCPFS/actions/workflows/ci.yml)
 [![Examples](https://github.com/ThorFuchs/Swift-MCPFS/actions/workflows/examples.yml/badge.svg?branch=main)](https://github.com/ThorFuchs/Swift-MCPFS/actions/workflows/examples.yml)
 [![Swift 6.2+](https://img.shields.io/badge/Swift-6.2%2B-F05138?logo=swift&logoColor=white)](https://www.swift.org)
@@ -201,6 +202,9 @@ grants. HTTPS is required except for literal loopback addresses. With `--tools`,
 definitions without granting execution.
 
 ## Documentation
+
+The [website](https://thorfuchs.github.io/Swift-MCPFS/) has an example with its output and the API
+reference of every module, for the newest release.
 
 Every public declaration is documented, and each library has a DocC catalog
 with an overview and topic groups:

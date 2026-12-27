@@ -1,0 +1,109 @@
+<section class="hero" aria-labelledby="hero-title">
+  <div class="wrap hero-grid">
+    <div>
+      <p class="eyebrow">Swift 6.2 · macOS, iOS and Linux</p>
+      <h1 id="hero-title">Read an MCP server like a folder.</h1>
+      <p class="lead">Swift MCPFS turns the resources, tools and skills of <a href="https://modelcontextprotocol.io">MCP</a> servers into files. Your Swift app can search and read them. On Linux you can also mount them as a real folder, so every program that reads files can use them.</p>
+      <p class="actions">
+        <a class="button primary" href="#get-started">Get started</a>
+        <a class="button" href="MCPFilesystem/documentation/mcpfilesystem/">Documentation</a>
+      </p>
+      <dl class="release-facts" aria-label="Documented source">
+        <div><dt>Version</dt><dd>{{version_link}}</dd></div>
+        <div><dt>Commit</dt><dd><a href="{{repo_url}}/tree/{{sha}}"><code>{{sha_short}}</code></a></dd></div>
+        <div><dt>Licence</dt><dd><a href="{{repo_url}}/blob/{{sha}}/LICENSE">Apache 2.0</a></dd></div>
+      </dl>
+    </div>
+    <figure class="hero-art">
+      <svg viewBox="0 0 560 330" role="img" aria-label="An MCP server with resources, skills and tools becomes a folder with the same three folders inside.">
+        <rect class="art-fill" x="16" y="52" width="180" height="44" rx="10"/><text class="art-on" x="106" y="80" text-anchor="middle">MCP server</text>
+        <rect class="art-soft" x="16" y="112" width="180" height="40" rx="8"/><text x="106" y="138" text-anchor="middle">resources</text>
+        <rect class="art-soft" x="16" y="164" width="180" height="40" rx="8"/><text x="106" y="190" text-anchor="middle">skills</text>
+        <rect class="art-soft" x="16" y="216" width="180" height="40" rx="8"/><text x="106" y="242" text-anchor="middle">tools</text>
+        <path class="art-line" d="M206 154H258M248 146l10 8-10 8"/>
+        <path class="art-box" d="M272 52a10 10 0 0 1 10-10h70l16 16h166a10 10 0 0 1 10 10v188a10 10 0 0 1-10 10H282a10 10 0 0 1-10-10z"/>
+        <text x="292" y="92">~/mcp/demo</text>
+        <path class="art-line" d="M298 104V236M298 128H312M298 182H312M298 236H312"/>
+        <text x="320" y="133">resources/intro.md</text><text x="320" y="187">skills/review/</text><text x="320" y="241">tools/search</text>
+        <text class="art-label" x="272" y="296">Files for cat, grep, editors and agents</text>
+      </svg>
+    </figure>
+  </div>
+</section>
+
+<section class="band alt" id="get-started" aria-labelledby="start-title">
+  <div class="wrap">
+    <h2 id="start-title">Get started</h2>
+    <p class="section-lead">This works on every platform and mounts nothing. You need a connected client from the official <a href="https://github.com/modelcontextprotocol/swift-sdk">Swift MCP SDK</a>.</p>
+    <div class="steps">
+      <div>
+        <h3>1. Add the package</h3>
+        {{code|install|Package.swift|.package(url: "{{repo_url}}.git", from: "{{version}}"),
+.package(url: "https://github.com/modelcontextprotocol/swift-sdk.git", from: "1.0.0")
+
+// in your target
+.product(name: "MCP", package: "swift-sdk"),
+.product(name: "MCPFilesystem", package: "Swift-MCPFS"),
+.product(name: "MCPFilesystemSDK", package: "Swift-MCPFS")}}
+        <h3>2. List and read</h3>
+        <p>The program finds two files and reads one of them. The content is fetched when the file is opened.</p>
+        {{output|hello-out|Output with {{version}}|hello}}
+        <p class="links"><a href="{{repo_url}}/tree/{{sha}}/Examples">More examples</a></p>
+      </div>
+      {{file|hello-code|main.swift|Example/Sources/Hello/main.swift}}
+    </div>
+  </div>
+</section>
+
+<section class="band" id="safety" aria-labelledby="safety-title">
+  <div class="wrap">
+    <h2 id="safety-title">You decide what is visible</h2>
+    <p class="section-lead">A server can't add anything to your files that you didn't allow.</p>
+    <div class="table-wrap">
+    <table class="facts-table">
+      <thead><tr><th scope="col">What</th><th scope="col">How it behaves</th></tr></thead>
+      <tbody>
+        <tr><th scope="row">At first</th><td>Nothing is shown. You turn on resources, tools and skills one by one.</td></tr>
+        <tr><th scope="row">Tools</th><td>You see their definition. In your app, a tool runs only if you allow it by name. A folder mounted with the command line never runs tools.</td></tr>
+        <tr><th scope="row">The list of files</th><td>It is fixed when you connect. Nothing appears or disappears while you work.</td></tr>
+        <tr><th scope="row">An open file</th><td>It keeps its content until you close it, also if the server changes it. Open it again to see the new version.</td></tr>
+        <tr><th scope="row">Skills</th><td>Their files are checked against the digests that the server published.</td></tr>
+      </tbody>
+    </table>
+    </div>
+  </div>
+</section>
+
+<section class="band alt" id="linux" aria-labelledby="linux-title">
+  <div class="wrap">
+    <h2 id="linux-title">Mount it on Linux</h2>
+    <p class="section-lead">The command line shows a server as a folder. It runs without root and without libfuse, and needs the <code>fuse3</code> package.</p>
+    <div class="pair">
+      {{code|mount|Terminal|swift-mcpfs-native check https://mcp.example.com/mcp \
+  ~/mcp/demo --resources --skills
+
+swift-mcpfs-native mount https://mcp.example.com/mcp \
+  ~/mcp/demo --resources --skills}}
+      <div>
+        <p><code>check</code> tests your options without contacting the server. <code>mount</code> stays open until you press Control-C, then the folder is gone.</p>
+        <p>The mount needs a private area that other users can't see. The <a href="{{repo_url}}/blob/{{sha}}/README.md#mount-a-server-on-linux">instructions</a> show how to set it up. You can also mount several servers in one folder.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="band" id="documentation" aria-labelledby="docs-title">
+  <div class="wrap">
+    <h2 id="docs-title">Documentation</h2>
+    <p class="section-lead">An app needs the first two modules. The others are for mounting.</p>
+    <ul class="modules">
+      <li><a class="name" href="MCPFilesystem/documentation/mcpfilesystem/">MCPFilesystem</a><p>The files themselves: list, search, open and read. No dependencies.</p></li>
+      <li><a class="name" href="MCPFilesystemSDK/documentation/mcpfilesystemsdk/">MCPFilesystemSDK</a><p>Connects them to a client of the official SDK.</p></li>
+      <li><a class="name" href="MCPFilesystemHost/documentation/mcpfilesystemhost/">MCPFilesystemHost</a><p>Mount plans, command line options and lifecycle.</p></li>
+      <li><a class="name" href="MCPFilesystemLinux/documentation/mcpfilesystemlinux/">MCPFilesystemLinux</a><p>The FUSE driver for Linux.</p></li>
+      <li><a class="name" href="MCPFilesystemMountBroker/documentation/mcpfilesystemmountbroker/">MCPFilesystemMountBroker</a><p>Mounts and unmounts without root.</p></li>
+      <li><a class="name" href="MCPFilesystemRuntime/documentation/mcpfilesystemruntime/">MCPFilesystemRuntime</a><p>Mounts HTTP servers from start to end.</p></li>
+    </ul>
+    <p class="note">This is an independent package. It isn't part of the Model Context Protocol project. For your own servers and clients, see also <a href="https://github.com/ThorFuchs/Swift-MCP-Extensions">Swift MCP Extensions</a>.</p>
+  </div>
+</section>
