@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- A [documentation website](https://thorfuchs.github.io/Swift-MCPFS/) with an example,
+  the safety rules and the API reference of every module.
 - Accept every swift-mcp-extensions release below 1.0 from 0.2.1 on (was 0.2.x),
   so a new minor release of it still fits MCPFS.
 

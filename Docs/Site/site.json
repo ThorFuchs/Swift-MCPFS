@@ -1,0 +1,17 @@
+{
+  "repository": "Swift-MCPFS",
+  "name": "MCPFS",
+  "title": "Swift MCPFS: MCP servers as files",
+  "description": "Mount the resources, tools and skills of MCP servers as files, in Swift. On Linux as a real folder, without root.",
+  "family": "mcp",
+  "mark": "M5.500 24V9h7.500l2.500 3h11v12zM11 18h3M18 18h3M16 15.500v5",
+  "nav": [["#get-started", "Get started"], ["#safety", "Safety"], ["#linux", "Linux"], ["#documentation", "Documentation"]],
+  "docs": {
+    "command": ["Scripts/docs.sh", "all"],
+    "archives": ".build/docs",
+    "modules": ["MCPFilesystem", "MCPFilesystemSDK", "MCPFilesystemHost", "MCPFilesystemLinux", "MCPFilesystemMountBroker", "MCPFilesystemRuntime"]
+  },
+  "outputs": {
+    "hello": ["swift", "run", "-q", "--package-path", "Docs/Site/Example", "Hello"]
+  }
+}
